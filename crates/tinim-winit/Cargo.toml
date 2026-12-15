@@ -5,9 +5,9 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
-log.workspace = true
 tinim-gui.workspace = true
 web-time = "1"
 winit.workspace = true
@@ -51,6 +51,10 @@ x11 = ["winit/x11", "copypasta?/x11"]
 # window's raw display handle, which the Wayland clipboard needs.
 wayland = ["winit/wayland", "copypasta?/wayland", "rwh_06"]
 # Load Wayland libraries at runtime instead of linking them. Implies `wayland`.
-wayland-dlopen = ["wayland", "winit/wayland-dlopen", "copypasta?/wayland-dlopen"]
+wayland-dlopen = [
+    "wayland",
+    "winit/wayland-dlopen",
+    "copypasta?/wayland-dlopen",
+]
 # Let native applications create a wgpu surface from a winit window.
 rwh_06 = ["winit/rwh_06"]
