@@ -62,7 +62,7 @@ impl Ui<'_> {
     /// cross size acts as a fixed-height row. Children are not clipped and may still overflow the
     /// extent. Non-finite values are treated as zero.
     ///
-    /// An explicit `size.cross` keeps its own extent: the parent's [`Align::Stretch`] only fills
+    /// An explicit `size.cross` keeps its own extent: the parent's [`crate::Align::Stretch`] only fills
     /// content-sized cross axes.
     ///
     /// Content-sized flows need a known near edge. A child can be built when it has the same
