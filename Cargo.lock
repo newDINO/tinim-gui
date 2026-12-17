@@ -2369,6 +2369,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "copypasta",
  "js-sys",
+ "log",
  "tinim-gui",
  "wasm-bindgen",
  "wasm-bindgen-futures",
