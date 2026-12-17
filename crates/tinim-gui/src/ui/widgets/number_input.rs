@@ -220,9 +220,11 @@ mod tests {
         });
 
         let press = RawInput {
-            pointer: Some(rect.min + vec2(1.0, 1.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(rect.min + vec2(1.0, 1.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, press, |ui| {
@@ -254,9 +256,11 @@ mod tests {
             rect = ui.number_input(&mut value, &mut state).rect;
         });
         let press = RawInput {
-            pointer: Some(rect.min + vec2(1.0, 1.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(rect.min + vec2(1.0, 1.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, press, |ui| {
@@ -272,9 +276,11 @@ mod tests {
         assert_eq!(value, 7.0);
 
         let outside = RawInput {
-            pointer: Some(pos2(500.0, 500.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(500.0, 500.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, outside, |ui| {
@@ -296,9 +302,11 @@ mod tests {
             rect = ui.number_input(&mut value, &mut state).rect;
         });
         let press = RawInput {
-            pointer: Some(rect.min + vec2(1.0, 1.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(rect.min + vec2(1.0, 1.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, press, |ui| {
@@ -312,9 +320,11 @@ mod tests {
         assert_eq!(state.text(), "1");
 
         let outside = RawInput {
-            pointer: Some(pos2(500.0, 500.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(500.0, 500.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, outside, |ui| {
@@ -354,9 +364,11 @@ mod tests {
             rect = ui.number_input(&mut value, &mut state).rect;
         });
         let press = RawInput {
-            pointer: Some(rect.min + vec2(1.0, 1.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(rect.min + vec2(1.0, 1.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, press, |ui| {
@@ -398,9 +410,11 @@ mod tests {
             rect = ui.number_input(&mut value, &mut state).rect;
         });
         let press = RawInput {
-            pointer: Some(rect.min + vec2(1.0, 1.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(rect.min + vec2(1.0, 1.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, press, |ui| {

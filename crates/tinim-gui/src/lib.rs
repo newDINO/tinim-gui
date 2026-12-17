@@ -51,15 +51,15 @@ mod ui;
 
 pub use tinim_paint::{
     CircleShape, Color32, ImageShape, LineShape, PaintList, Pos2, Rect, RectShape, Shape, Stroke,
-    TextureAddressMode, TextureDescriptor, TextureFilter, TextureId, TextureOptions,
-    TexturesDelta, Vec2, pos2, vec2,
+    TextureAddressMode, TextureDescriptor, TextureFilter, TextureId, TextureOptions, TexturesDelta,
+    Vec2, pos2, vec2,
 };
 pub use tinim_paint_text;
 pub use tinim_text;
 
 pub use context::{Context, FullOutput};
 pub use cursor::CursorIcon;
-pub use input::{ImeInput, Key, Modifiers, RawInput};
+pub use input::{ImeInput, Key, Modifiers, PointerId, PointerInput, PointerKind, RawInput};
 pub use platform::{ImeOutput, PlatformOutput};
 pub use style::{
     ButtonStyle, CheckboxStyle, DragValueStyle, Edges, FrameStyle, NumberInputStyle, RadioStyle,
@@ -69,6 +69,6 @@ pub use texture::{ImageData, TextureHandle};
 pub use ui::{
     Align, Align2, DragValueOptions, DragValueResponse, DragValueState, FlowConfig, FlowSize,
     FrameResponse, ImageFit, ImageOptions, NumberInputResponse, NumberInputState, PaneResponse,
-    Response, ScrollBarAxis, ScrollBars, ScrollResponse, ScrollState, TextEditResponse,
-    TextEditState, Ui,
+    PointerResponse, PointerState, Response, ScrollBarAxis, ScrollBars, ScrollResponse,
+    ScrollState, SliderState, TextEditResponse, TextEditState, Ui,
 };

@@ -8,7 +8,8 @@ use tinim_text::{TextLayout, TextStyle};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::super::Ui;
-use super::super::layout::{allocate_space, available_size, pointer_over};
+use super::super::layout::{allocate_space, available_size};
+use super::super::pointer::PointerState;
 use crate::cursor::CursorIcon;
 use crate::input::Key;
 use crate::platform::ImeOutput;
@@ -41,6 +42,8 @@ pub struct TextEditState {
     pub(crate) blink: f32,
     /// Whether a pointer drag is extending the selection.
     pub(crate) dragging: bool,
+    /// Pointer captured by a selection drag.
+    capture: PointerState,
 }
 
 impl TextEditState {
@@ -56,6 +59,7 @@ impl TextEditState {
             last_cursor: 0,
             blink: 0.0,
             dragging: false,
+            capture: PointerState::new(),
         }
     }
 
@@ -95,6 +99,7 @@ impl TextEditState {
         if !focused {
             self.anchor = self.cursor;
             self.dragging = false;
+            self.capture.cancel();
         }
     }
 }
@@ -200,51 +205,56 @@ impl Ui<'_> {
 
         clamp_state(text, state);
 
-        let hovered = pointer_over(self.clip, &self.ctx.input, rect);
+        let had_capture = state.capture.is_active();
+        let hit = self.pointer_interact(rect, &mut state.capture);
+        let hovered = hit.hovered;
         if hovered {
             self.set_cursor_icon(CursorIcon::Text);
         }
-        let pressed_inside = hovered && self.ctx.input.primary_pressed;
-        let pointer_pressed = self.ctx.input.primary_pressed;
+        let pressed_inside = hit.pressed;
+        let pointer_pressed_elsewhere = !had_capture
+            && self.ctx.input.pointers.iter().any(|pointer| {
+                pointer.pressed
+                    && pointer
+                        .pos
+                        .is_some_and(|pos| !rect.contains(pos) || !self.clip.contains(pos))
+            });
 
         // Hit testing needs the current layout. Editing below invalidates it, so this layout is
         // only used to resolve the pointer position.
         let wrap_width = multiline.then_some(inner.width());
-        let pointer_cursor =
-            if pressed_inside || (state.focused && state.dragging && self.ctx.input.primary_down) {
-                let layout =
-                    self.ctx
-                        .text_cache
-                        .layout(&self.ctx.text_system, text, &font, wrap_width);
-                let (x, y) = self
-                    .ctx
-                    .input
-                    .pointer
-                    .map(|pointer| {
-                        (
-                            pointer.x - inner.min.x + state.scroll,
-                            pointer.y - inner.min.y + state.scroll_y,
-                        )
-                    })
-                    .unwrap_or((0.0, 0.0));
-                if multiline {
-                    let line = if line_height > 0.0 {
-                        (y / line_height).floor().max(0.0) as usize
-                    } else {
-                        0
-                    };
-                    let line = line.min(visual_line_count(layout, text).saturating_sub(1));
-                    line_byte_index_at_x(layout, text, line, x)
+        let pointer_cursor = if pressed_inside || (state.focused && state.dragging && hit.active) {
+            let layout = self
+                .ctx
+                .text_cache
+                .layout(&self.ctx.text_system, text, &font, wrap_width);
+            let (x, y) = hit
+                .pos
+                .map(|pointer| {
+                    (
+                        pointer.x - inner.min.x + state.scroll,
+                        pointer.y - inner.min.y + state.scroll_y,
+                    )
+                })
+                .unwrap_or((0.0, 0.0));
+            if multiline {
+                let line = if line_height > 0.0 {
+                    (y / line_height).floor().max(0.0) as usize
                 } else {
-                    layout
-                        .lines()
-                        .first()
-                        .map(|line| line.byte_index_at_x(x))
-                        .unwrap_or(0)
-                }
+                    0
+                };
+                let line = line.min(visual_line_count(layout, text).saturating_sub(1));
+                line_byte_index_at_x(layout, text, line, x)
             } else {
-                0
-            };
+                layout
+                    .lines()
+                    .first()
+                    .map(|line| line.byte_index_at_x(x))
+                    .unwrap_or(0)
+            }
+        } else {
+            0
+        };
 
         if pressed_inside {
             state.focused = true;
@@ -253,18 +263,18 @@ impl Ui<'_> {
             state.desired_x = None;
             state.cursor = pointer_cursor;
             state.anchor = pointer_cursor;
-        } else if pointer_pressed {
+        } else if pointer_pressed_elsewhere {
             if state.focused {
                 state.focused = false;
                 state.anchor = state.cursor;
             }
             state.dragging = false;
             state.desired_x = None;
-        } else if state.focused && state.dragging && self.ctx.input.primary_down {
+        } else if state.focused && state.dragging && hit.active {
             state.cursor = pointer_cursor;
             state.blink = 0.0;
         }
-        if !self.ctx.input.primary_down {
+        if !hit.active {
             state.dragging = false;
         }
 
@@ -441,7 +451,7 @@ impl Ui<'_> {
             // Wheel input is applied here so the editor can consume what it needs and leave the
             // rest for an enclosing scrollable. It intentionally ignores touch drags, which
             // extend the text selection instead.
-            if hovered && !self.ctx.input.scroll_dragging && self.scroll_remaining.y != 0.0 {
+            if hovered && self.scroll_remaining.y != 0.0 {
                 let desired = state.scroll_y - self.scroll_remaining.y;
                 state.scroll_y = desired.clamp(0.0, max_scroll);
                 let unused = desired - state.scroll_y;
@@ -924,9 +934,11 @@ mod tests {
 
     fn press() -> RawInput {
         RawInput {
-            pointer: Some(pos2(1.0, 1.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(1.0, 1.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         }
     }
@@ -956,7 +968,7 @@ mod tests {
         let mut text = String::new();
         let mut state = TextEditState::new();
         let hover = RawInput {
-            pointer: Some(pos2(1.0, 1.0)),
+            pointers: vec![crate::PointerInput::mouse(pos2(1.0, 1.0))],
             ..Default::default()
         };
 
@@ -1197,9 +1209,11 @@ mod tests {
         assert_eq!(state.selection(), 2..3);
 
         let outside = RawInput {
-            pointer: Some(pos2(500.0, 500.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(500.0, 500.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(200.0, 100.0), 1.0, outside, |ui| {
@@ -1218,9 +1232,11 @@ mod tests {
 
         // Padding is (8, 4) by default and Ahem advances one em per glyph (14 points).
         let input = RawInput {
-            pointer: Some(pos2(8.0 + 30.0, 10.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(8.0 + 30.0, 10.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(200.0, 100.0), 1.0, input, |ui| {
@@ -1753,9 +1769,11 @@ mod tests {
         // Padding is (8, 4) and Ahem advances one em (14 points) per glyph, so 30 points into the
         // second line, whose top is 4 + 14, is inside the third glyph.
         let input = RawInput {
-            pointer: Some(pos2(8.0 + 30.0, 4.0 + 14.0 + 7.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(8.0 + 30.0, 4.0 + 14.0 + 7.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         run_multiline(&mut context, &mut text, &mut state, None, input);
@@ -1976,7 +1994,7 @@ mod tests {
 
         run_multiline(&mut context, &mut text, &mut state, size, press());
         let wheel = RawInput {
-            pointer: Some(pos2(10.0, 10.0)),
+            pointers: vec![crate::PointerInput::mouse(pos2(10.0, 10.0))],
             scroll: vec2(0.0, -28.0),
             ..Default::default()
         };

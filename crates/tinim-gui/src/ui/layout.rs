@@ -2,8 +2,6 @@
 
 use tinim_paint::{Pos2, Rect, Vec2};
 
-use crate::input::RawInput;
-
 /// The main axis of a flow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Axis {
@@ -470,10 +468,4 @@ pub(super) fn available_size(layout: &Layout, spacing: f32) -> Vec2 {
             layout.rect.height(),
         ),
     }
-}
-
-pub(super) fn pointer_over(clip: Rect, input: &RawInput, rect: Rect) -> bool {
-    input
-        .pointer
-        .is_some_and(|pointer| rect.contains(pointer) && clip.contains(pointer))
 }

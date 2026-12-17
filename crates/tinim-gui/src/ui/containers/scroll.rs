@@ -3,7 +3,8 @@
 use tinim_paint::{Rect, RectShape, Shape, Vec2};
 
 use super::super::Ui;
-use super::super::layout::{pointer_over, sanitize_size};
+use super::super::layout::sanitize_size;
+use crate::input::PointerId;
 use crate::style::ScrollBarStyle;
 
 /// Velocity below which a fling stops, in logical points per second.
@@ -91,13 +92,23 @@ pub struct ScrollState {
     pub content_size: Option<Vec2>,
     /// Scroll velocity in logical points per second, in the same axes as [`Self::offset`].
     pub velocity: Vec2,
-    /// Whether a touch drag currently owns the scroll position.
+    /// Whether a pointer drag currently owns the scroll position.
     pub dragging: bool,
+    /// Pointer currently dragging the content, if any.
+    ///
+    /// This is maintained by [`Ui::scrollable`](crate::Ui::scrollable); other code should only
+    /// observe it.
+    pub drag_pointer: Option<PointerId>,
     /// Scrollbar thumb currently dragged, if any.
     ///
     /// This is maintained by [`Ui::scrollable_with_bars`](crate::Ui::scrollable_with_bars); other
     /// code should only observe it.
     pub bar_drag: Option<ScrollBarAxis>,
+    /// Pointer currently dragging the scrollbar thumb, if any.
+    ///
+    /// This is maintained by [`Ui::scrollable_with_bars`](crate::Ui::scrollable_with_bars); other
+    /// code should only observe it.
+    pub bar_pointer: Option<PointerId>,
     /// Pointer offset inside the dragged thumb, along its axis, in logical points.
     pub bar_grab: f32,
 }
@@ -110,7 +121,9 @@ impl ScrollState {
             content_size: None,
             velocity: Vec2::ZERO,
             dragging: false,
+            drag_pointer: None,
             bar_drag: None,
+            bar_pointer: None,
             bar_grab: 0.0,
         }
     }
@@ -194,9 +207,8 @@ impl Ui<'_> {
         let size = sanitize_size(size);
         let rect = self.allocate_space(size);
         let size = rect.size();
-        let hovered = pointer_over(self.clip, &self.ctx.input, rect);
+        let hovered = self.pointer_inside(rect);
         let dt = sanitize_dt(self.ctx.input.dt);
-        let pointer_down = self.ctx.input.primary_down;
 
         let bar_style = self.ctx.style().scroll_bar;
         let thickness = if bars.is_empty() {
@@ -220,19 +232,21 @@ impl Ui<'_> {
         if bars.is_empty() {
             // The state may have been used with bars before; do not leave a stale drag behind.
             state.bar_drag = None;
+            state.bar_pointer = None;
         }
+        state.dragging = state.drag_pointer.is_some();
         if let Some(max_offset) = known_max_offset {
             state.offset = state.offset.min(max_offset);
         }
 
         // Animate before layout so this frame reflects the new position. A drag owns the position
         // instead; it is released below, after its final delta has been applied.
-        if !state.dragging && state.bar_drag.is_none() {
+        if state.drag_pointer.is_none() && state.bar_drag.is_none() {
             animate_scroll(state, dt, known_max_offset.unwrap_or(Vec2::ZERO));
         }
 
-        // Inner scrollables get input first; whatever they cannot use stays in `scroll_remaining`
-        // for an enclosing scrollable.
+        // Inner scrollables get wheel input first; whatever they cannot use stays in
+        // `scroll_remaining` for an enclosing scrollable.
         let content_rect = Rect::from_min_size(rect.min, inner_size);
         let (result, content_size) = self.pane_in(content_rect, -state.offset, build);
         let max_offset = (content_size - inner_size).max(Vec2::ZERO);
@@ -255,6 +269,7 @@ impl Ui<'_> {
             );
         } else {
             state.bar_drag = None;
+            state.bar_pointer = None;
         }
 
         if state.bar_drag.is_some() {
@@ -262,40 +277,93 @@ impl Ui<'_> {
             state.velocity = Vec2::ZERO;
             self.scroll_remaining = Vec2::ZERO;
         } else {
-            // A drag keeps control of the area after the finger leaves it, until it is released.
-            let drag_captured = self.ctx.input.scroll_dragging && state.dragging;
-            if self.scroll_remaining != Vec2::ZERO && (hovered || drag_captured) {
-                // RawInput uses screen axes (positive y scrolls up), while `offset` counts how far
-                // the content has moved left/up.
-                let delta = Vec2::new(self.scroll_remaining.x, -self.scroll_remaining.y);
-                if self.ctx.input.scroll_dragging {
+            // Continue a captured content drag until the pointer is released or disappears.
+            if let Some(id) = state.drag_pointer {
+                self.claim_pointer(id);
+                let pointer = self.ctx.input.pointer(id).copied();
+                match pointer {
+                    Some(pointer) if pointer.down || pointer.released => {
+                        let delta = Vec2::new(-pointer.delta.x, -pointer.delta.y);
+                        let before = state.offset;
+                        let _ = drag_scroll(state, delta, max_offset);
+                        if pointer.down {
+                            state.dragging = true;
+                            if delta == Vec2::ZERO {
+                                // The finger is down but did not move this frame, so do not fling
+                                // from a stale velocity when it is eventually released.
+                                state.velocity = Vec2::ZERO;
+                            } else if dt > 0.0 {
+                                let applied = state.offset - before;
+                                state.velocity = (applied / dt).clamp_length_max(MAX_SCROLL_SPEED);
+                            }
+                        } else {
+                            if delta != Vec2::ZERO && dt > 0.0 {
+                                let applied = state.offset - before;
+                                state.velocity = (applied / dt).clamp_length_max(MAX_SCROLL_SPEED);
+                            }
+                            state.dragging = false;
+                            state.drag_pointer = None;
+                        }
+                    }
+                    _ => {
+                        state.dragging = false;
+                        state.drag_pointer = None;
+                        state.velocity = Vec2::ZERO;
+                    }
+                }
+            }
+
+            // A new drag starts only with an unclaimed press inside the content viewport. Child
+            // widgets claim their pointers before the scrollable processes input, so a press on a
+            // button, slider or custom captured widget does not also scroll.
+            if state.drag_pointer.is_none()
+                && state.bar_drag.is_none()
+                && (max_offset.x > 0.0 || max_offset.y > 0.0)
+            {
+                let candidate = self
+                    .ctx
+                    .input
+                    .pointers
+                    .iter()
+                    .filter(|pointer| {
+                        pointer.pressed && pointer.down && !self.pointer_claimed(pointer.id)
+                    })
+                    .find(|pointer| {
+                        pointer.pos.is_some_and(|pos| {
+                            content_rect.contains(pos) && self.clip.contains(pos)
+                        })
+                    })
+                    .copied();
+                if let Some(pointer) = candidate {
+                    self.claim_pointer(pointer.id);
+                    state.drag_pointer = Some(pointer.id);
                     state.dragging = true;
+                    state.velocity = Vec2::ZERO;
+                    let delta = Vec2::new(-pointer.delta.x, -pointer.delta.y);
                     let before = state.offset;
-                    let remaining = drag_scroll(state, delta, max_offset);
-                    if dt > 0.0 {
-                        // Base the fling on the movement that actually happened, so pushing against
-                        // a boundary does not build up velocity.
+                    let _ = drag_scroll(state, delta, max_offset);
+                    if delta != Vec2::ZERO && dt > 0.0 {
                         let applied = state.offset - before;
                         state.velocity = (applied / dt).clamp_length_max(MAX_SCROLL_SPEED);
                     }
-                    self.scroll_remaining = Vec2::new(remaining.x, -remaining.y);
-                } else {
-                    let desired = state.offset + delta;
-                    state.offset = desired.clamp(Vec2::ZERO, max_offset);
-
-                    // Leave the part that could not be applied for an enclosing scrollable,
-                    // converted back to screen axes.
-                    let remaining = desired - state.offset;
-                    self.scroll_remaining = Vec2::new(remaining.x, -remaining.y);
                 }
-            } else if state.dragging && pointer_down {
-                // The finger is down but did not move this frame, so do not fling from a stale
-                // velocity when it is eventually released.
-                state.velocity = Vec2::ZERO;
+            }
+
+            // Wheel scrolling is independent of pointer drags. RawInput uses screen axes
+            // (positive y scrolls up), while `offset` counts how far the content moved left/up.
+            if self.scroll_remaining != Vec2::ZERO && hovered {
+                let delta = Vec2::new(self.scroll_remaining.x, -self.scroll_remaining.y);
+                let desired = state.offset + delta;
+                state.offset = desired.clamp(Vec2::ZERO, max_offset);
+
+                // Leave the part that could not be applied for an enclosing scrollable,
+                // converted back to screen axes.
+                let remaining = desired - state.offset;
+                self.scroll_remaining = Vec2::new(remaining.x, -remaining.y);
             }
         }
 
-        if state.dragging && !pointer_down {
+        if state.drag_pointer.is_none() {
             state.dragging = false;
         }
 
@@ -339,20 +407,6 @@ impl Ui<'_> {
         horizontal: bool,
         style: ScrollBarStyle,
     ) {
-        let pointer = self.ctx.input.pointer;
-        let pressed = self.ctx.input.primary_pressed;
-        let down = self.ctx.input.primary_down;
-
-        if state.bar_drag.is_some() && !down {
-            state.bar_drag = None;
-        }
-        if state
-            .bar_drag
-            .is_some_and(|axis| !bar_enabled(axis, vertical, horizontal))
-        {
-            state.bar_drag = None;
-        }
-
         let geometry = |axis, offset| {
             bar_geometry(
                 rect,
@@ -365,21 +419,69 @@ impl Ui<'_> {
             )
         };
 
-        if state.bar_drag.is_none()
-            && pressed
-            && let Some(pointer) = pointer
-            && self.clip.contains(pointer)
-        {
-            let hit = [ScrollBarAxis::Vertical, ScrollBarAxis::Horizontal]
-                .into_iter()
-                .filter(|axis| bar_enabled(*axis, vertical, horizontal))
-                .map(|axis| (axis, geometry(axis, state.offset)))
-                .find(|(_, geometry)| geometry.strip.contains(pointer));
+        if let Some(id) = state.bar_pointer {
+            self.claim_pointer(id);
+            let pointer = self.ctx.input.pointer(id).copied();
+            match pointer {
+                Some(pointer) if pointer.down => {
+                    if let Some(axis) = state.bar_drag
+                        && let Some(pointer_pos) = pointer.pos
+                    {
+                        let geometry = geometry(axis, state.offset);
+                        let track_start = bar_start(geometry.track, axis);
+                        let travel = bar_len(geometry.track, axis) - bar_len(geometry.thumb, axis);
+                        let max = axis_value(max_offset, axis);
+                        if travel > 0.0 {
+                            let along = pointer_along(pointer_pos, axis);
+                            let value = (along - state.bar_grab - track_start) / travel * max;
+                            set_axis_value(&mut state.offset, axis, value.clamp(0.0, max));
+                        } else {
+                            set_axis_value(&mut state.offset, axis, 0.0);
+                        }
+                    }
+                }
+                _ => {
+                    state.bar_drag = None;
+                    state.bar_pointer = None;
+                }
+            }
+        }
 
-            if let Some((axis, geometry)) = hit {
+        if state
+            .bar_drag
+            .is_some_and(|axis| !bar_enabled(axis, vertical, horizontal))
+        {
+            state.bar_drag = None;
+            state.bar_pointer = None;
+        }
+
+        if state.bar_drag.is_none() && state.bar_pointer.is_none() {
+            let candidate = self
+                .ctx
+                .input
+                .pointers
+                .iter()
+                .filter(|pointer| {
+                    pointer.pressed && pointer.down && !self.pointer_claimed(pointer.id)
+                })
+                .find_map(|pointer| {
+                    let pos = pointer.pos?;
+                    if !self.clip.contains(pos) {
+                        return None;
+                    }
+                    let hit = [ScrollBarAxis::Vertical, ScrollBarAxis::Horizontal]
+                        .into_iter()
+                        .filter(|axis| bar_enabled(*axis, vertical, horizontal))
+                        .map(|axis| (axis, geometry(axis, state.offset)))
+                        .find(|(_, geometry)| geometry.strip.contains(pos))?;
+                    Some((*pointer, hit.0, hit.1, pos))
+                });
+
+            if let Some((pointer, axis, geometry, pos)) = candidate {
+                self.claim_pointer(pointer.id);
                 let thumb_start = bar_start(geometry.thumb, axis);
                 let thumb_len = bar_len(geometry.thumb, axis);
-                let along = pointer_along(pointer, axis);
+                let along = pointer_along(pos, axis);
                 // Pressing the track grabs the thumb at its center, which also jumps the
                 // thumb to the pointer on this frame.
                 state.bar_grab = if (thumb_start..=thumb_start + thumb_len).contains(&along) {
@@ -388,22 +490,20 @@ impl Ui<'_> {
                     thumb_len * 0.5
                 };
                 state.bar_drag = Some(axis);
+                state.bar_pointer = Some(pointer.id);
                 state.dragging = false;
+                state.drag_pointer = None;
                 state.velocity = Vec2::ZERO;
-            }
-        }
 
-        if let (Some(axis), Some(pointer)) = (state.bar_drag, pointer) {
-            let geometry = geometry(axis, state.offset);
-            let track_start = bar_start(geometry.track, axis);
-            let travel = bar_len(geometry.track, axis) - bar_len(geometry.thumb, axis);
-            let max = axis_value(max_offset, axis);
-            if travel > 0.0 {
-                let along = pointer_along(pointer, axis);
-                let value = (along - state.bar_grab - track_start) / travel * max;
-                set_axis_value(&mut state.offset, axis, value.clamp(0.0, max));
-            } else {
-                set_axis_value(&mut state.offset, axis, 0.0);
+                let track_start = bar_start(geometry.track, axis);
+                let travel = bar_len(geometry.track, axis) - bar_len(geometry.thumb, axis);
+                let max = axis_value(max_offset, axis);
+                if travel > 0.0 {
+                    let value = (along - state.bar_grab - track_start) / travel * max;
+                    set_axis_value(&mut state.offset, axis, value.clamp(0.0, max));
+                } else {
+                    set_axis_value(&mut state.offset, axis, 0.0);
+                }
             }
         }
     }
@@ -423,8 +523,10 @@ impl Ui<'_> {
         let pointer = self
             .ctx
             .input
-            .pointer
-            .filter(|pointer| self.clip.contains(*pointer));
+            .pointers
+            .iter()
+            .filter_map(|pointer| pointer.pos)
+            .find(|pos| self.clip.contains(*pos));
 
         for axis in [ScrollBarAxis::Vertical, ScrollBarAxis::Horizontal] {
             if !bar_enabled(axis, vertical, horizontal) {
@@ -628,6 +730,12 @@ fn sanitize_state(state: &mut ScrollState) {
     if !state.bar_grab.is_finite() {
         state.bar_grab = 0.0;
     }
+    if state.bar_drag.is_none() {
+        state.bar_pointer = None;
+    }
+    if state.bar_pointer.is_none() {
+        state.bar_drag = None;
+    }
     state.offset = state.offset.max(Vec2::ZERO);
 }
 
@@ -752,7 +860,7 @@ mod tests {
             ..Default::default()
         };
         let input = RawInput {
-            pointer: Some(pos2(5.0, 5.0)),
+            pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0))],
             scroll: vec2(10.0, -20.0),
             ..Default::default()
         };
@@ -776,7 +884,7 @@ mod tests {
             ..Default::default()
         };
         let input = RawInput {
-            pointer: Some(pos2(500.0, 500.0)),
+            pointers: vec![crate::PointerInput::mouse(pos2(500.0, 500.0))],
             scroll: vec2(0.0, -20.0),
             ..Default::default()
         };
@@ -800,7 +908,7 @@ mod tests {
         };
         let mut inside = Rect::NOTHING;
         let input = RawInput {
-            pointer: Some(pos2(5.0, 5.0)),
+            pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0))],
             scroll: vec2(0.0, -20.0),
             ..Default::default()
         };
@@ -886,7 +994,7 @@ mod tests {
         let mut outer = ScrollState::default();
         let mut inner = ScrollState::default();
         let input = RawInput {
-            pointer: Some(pos2(5.0, 5.0)),
+            pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0))],
             scroll: vec2(0.0, -20.0),
             ..Default::default()
         };
@@ -910,7 +1018,7 @@ mod tests {
         let mut outer = ScrollState::default();
         let mut inner = ScrollState::default();
         let input = RawInput {
-            pointer: Some(pos2(5.0, 5.0)),
+            pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0))],
             scroll: vec2(0.0, -20.0),
             ..Default::default()
         };
@@ -938,7 +1046,7 @@ mod tests {
             ..Default::default()
         };
         let input = RawInput {
-            pointer: Some(pos2(5.0, 5.0)),
+            pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0))],
             scroll: vec2(0.0, -20.0),
             ..Default::default()
         };
@@ -964,10 +1072,12 @@ mod tests {
         let mut outer = ScrollState::default();
         let mut inner = ScrollState::default();
         let input = RawInput {
-            pointer: Some(pos2(5.0, 5.0)),
-            primary_down: true,
-            scroll: vec2(0.0, -20.0),
-            scroll_dragging: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(5.0, 5.0))
+                    .with_down(true)
+                    .with_pressed(true)
+                    .with_delta(vec2(0.0, -20.0)),
+            ],
             dt: 1.0 / 60.0,
             ..Default::default()
         };
@@ -986,7 +1096,7 @@ mod tests {
     }
 
     #[test]
-    fn inner_scrollable_passes_unused_drag_delta_to_the_enclosing_one() {
+    fn drag_at_the_inner_boundary_does_not_scroll_the_enclosing_one() {
         let mut context = context();
         let mut outer = ScrollState::default();
         let mut inner = ScrollState {
@@ -995,10 +1105,12 @@ mod tests {
             ..Default::default()
         };
         let input = RawInput {
-            pointer: Some(pos2(5.0, 5.0)),
-            primary_down: true,
-            scroll: vec2(0.0, -20.0),
-            scroll_dragging: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(5.0, 5.0))
+                    .with_down(true)
+                    .with_pressed(true)
+                    .with_delta(vec2(0.0, -20.0)),
+            ],
             dt: 1.0 / 60.0,
             ..Default::default()
         };
@@ -1012,10 +1124,10 @@ mod tests {
             });
         });
 
-        // The inner scrollable reaches its 150 boundary and passes the remaining 10 to the outer
-        // scrollable, just like the wheel.
+        // The captured pointer belongs to the inner scrollable; touching a boundary does not
+        // hand the same finger to the enclosing scrollable.
         assert_eq!(inner.offset, vec2(0.0, 150.0));
-        assert_eq!(outer.offset, vec2(0.0, 10.0));
+        assert_eq!(outer.offset, Vec2::ZERO);
     }
 
     #[test]
@@ -1024,10 +1136,12 @@ mod tests {
         let mut outer = ScrollState::default();
         let mut inner = ScrollState::default();
         let input = RawInput {
-            pointer: Some(pos2(5.0, 5.0)),
-            primary_down: true,
-            scroll: vec2(0.0, -20.0),
-            scroll_dragging: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(5.0, 5.0))
+                    .with_down(true)
+                    .with_pressed(true)
+                    .with_delta(vec2(0.0, -20.0)),
+            ],
             dt: 1.0 / 60.0,
             ..Default::default()
         };
@@ -1041,6 +1155,7 @@ mod tests {
             });
         });
 
+        // The inner scrollable has no overflow, so it does not capture and the outer one scrolls.
         assert_eq!(inner.offset, Vec2::ZERO);
         assert_eq!(outer.offset, vec2(0.0, 20.0));
     }
@@ -1055,7 +1170,7 @@ mod tests {
             ..Default::default()
         };
         let input = RawInput {
-            pointer: Some(pos2(5.0, 5.0)),
+            pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0))],
             scroll: vec2(0.0, -20.0),
             ..Default::default()
         };
@@ -1092,10 +1207,12 @@ mod tests {
             &mut context,
             &mut state,
             RawInput {
-                pointer: Some(pos2(5.0, 5.0)),
-                primary_down: true,
-                scroll: vec2(0.0, -20.0),
-                scroll_dragging: true,
+                pointers: vec![
+                    crate::PointerInput::mouse(pos2(5.0, 5.0))
+                        .with_down(true)
+                        .with_pressed(true)
+                        .with_delta(vec2(0.0, -20.0)),
+                ],
                 dt: 1.0 / 60.0,
                 ..Default::default()
             },
@@ -1109,7 +1226,7 @@ mod tests {
             &mut context,
             &mut state,
             RawInput {
-                pointer: Some(pos2(5.0, 5.0)),
+                pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0)).with_released(true)],
                 dt: 1.0 / 60.0,
                 ..Default::default()
             },
@@ -1143,10 +1260,12 @@ mod tests {
             &mut context,
             &mut state,
             RawInput {
-                pointer: Some(pos2(5.0, 5.0)),
-                primary_down: true,
-                scroll: vec2(0.0, -20.0),
-                scroll_dragging: true,
+                pointers: vec![
+                    crate::PointerInput::mouse(pos2(5.0, 5.0))
+                        .with_down(true)
+                        .with_pressed(true)
+                        .with_delta(vec2(0.0, -20.0)),
+                ],
                 dt: 1.0 / 60.0,
                 ..Default::default()
             },
@@ -1158,8 +1277,7 @@ mod tests {
             &mut context,
             &mut state,
             RawInput {
-                pointer: Some(pos2(5.0, 5.0)),
-                primary_down: true,
+                pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0)).with_down(true)],
                 dt: 1.0 / 60.0,
                 ..Default::default()
             },
@@ -1170,7 +1288,7 @@ mod tests {
             &mut context,
             &mut state,
             RawInput {
-                pointer: Some(pos2(5.0, 5.0)),
+                pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0)).with_released(true)],
                 dt: 1.0 / 60.0,
                 ..Default::default()
             },
@@ -1198,10 +1316,12 @@ mod tests {
             &mut context,
             &mut state,
             RawInput {
-                pointer: Some(pos2(5.0, 5.0)),
-                primary_down: true,
-                scroll: vec2(0.0, -20.0),
-                scroll_dragging: true,
+                pointers: vec![
+                    crate::PointerInput::mouse(pos2(5.0, 5.0))
+                        .with_down(true)
+                        .with_pressed(true)
+                        .with_delta(vec2(0.0, -20.0)),
+                ],
                 dt: 1.0 / 60.0,
                 ..Default::default()
             },
@@ -1213,10 +1333,11 @@ mod tests {
             &mut context,
             &mut state,
             RawInput {
-                pointer: Some(pos2(300.0, 300.0)),
-                primary_down: true,
-                scroll: vec2(0.0, -10.0),
-                scroll_dragging: true,
+                pointers: vec![
+                    crate::PointerInput::mouse(pos2(300.0, 300.0))
+                        .with_down(true)
+                        .with_delta(vec2(0.0, -10.0)),
+                ],
                 dt: 1.0 / 60.0,
                 ..Default::default()
             },
@@ -1228,12 +1349,63 @@ mod tests {
             &mut context,
             &mut state,
             RawInput {
-                pointer: Some(pos2(300.0, 300.0)),
+                pointers: vec![crate::PointerInput::mouse(pos2(300.0, 300.0)).with_released(true)],
                 dt: 1.0 / 60.0,
                 ..Default::default()
             },
         );
         assert!(!state.dragging);
+    }
+
+    #[test]
+    fn captured_child_pointer_does_not_drag_scroll_but_another_pointer_can() {
+        let mut context = context();
+        let mut state = ScrollState::default();
+        let mut child_state = crate::PointerState::new();
+        let child_rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(40.0, 40.0));
+        let touch1 = crate::PointerInput::touch(crate::PointerId(1), pos2(20.0, 20.0))
+            .with_down(true)
+            .with_pressed(true)
+            .with_delta(vec2(0.0, -30.0));
+        let input = RawInput {
+            pointers: vec![touch1],
+            dt: 1.0 / 60.0,
+            ..Default::default()
+        };
+        let mut child_response = None;
+        let _ = context.run(vec2(200.0, 200.0), 1.0, input, |ui| {
+            ui.scrollable(vec2(100.0, 100.0), &mut state, |ui| {
+                ui.allocate_space(vec2(200.0, 300.0));
+                child_response = Some(ui.pointer_interact(child_rect, &mut child_state));
+            });
+        });
+        assert!(child_response.unwrap().pressed);
+        assert_eq!(state.offset, Vec2::ZERO, "the captured child owns the drag");
+
+        // A second finger pressing outside the child starts scrolling independently.
+        let moved_child = crate::PointerInput {
+            pos: Some(pos2(90.0, 90.0)),
+            ..touch1
+        };
+        let touch2 = crate::PointerInput::touch(crate::PointerId(2), pos2(80.0, 80.0))
+            .with_down(true)
+            .with_pressed(true)
+            .with_delta(vec2(0.0, -20.0));
+        let input = RawInput {
+            pointers: vec![moved_child, touch2],
+            dt: 1.0 / 60.0,
+            ..Default::default()
+        };
+        let _ = context.run(vec2(200.0, 200.0), 1.0, input, |ui| {
+            ui.scrollable(vec2(100.0, 100.0), &mut state, |ui| {
+                ui.allocate_space(vec2(200.0, 300.0));
+                child_response = Some(ui.pointer_interact(child_rect, &mut child_state));
+            });
+        });
+        let child_response = child_response.unwrap();
+        assert!(child_response.active);
+        assert_eq!(child_response.pos, Some(pos2(90.0, 90.0)));
+        assert_eq!(state.offset, vec2(0.0, 20.0));
     }
 
     #[test]
@@ -1392,9 +1564,11 @@ mod tests {
             ScrollBars::VERTICAL,
             vec2(80.0, 400.0),
             RawInput {
-                pointer: Some(pos2(x, bar.margin + thumb_len / 2.0)),
-                primary_down: true,
-                primary_pressed: true,
+                pointers: vec![
+                    crate::PointerInput::mouse(pos2(x, bar.margin + thumb_len / 2.0))
+                        .with_down(true)
+                        .with_pressed(true),
+                ],
                 ..Default::default()
             },
         );
@@ -1407,8 +1581,9 @@ mod tests {
             ScrollBars::VERTICAL,
             vec2(80.0, 400.0),
             RawInput {
-                pointer: Some(pos2(x, 100.0 - bar.margin)),
-                primary_down: true,
+                pointers: vec![
+                    crate::PointerInput::mouse(pos2(x, 100.0 - bar.margin)).with_down(true),
+                ],
                 ..Default::default()
             },
         );
@@ -1444,9 +1619,11 @@ mod tests {
             ScrollBars::HORIZONTAL,
             vec2(400.0, 80.0),
             RawInput {
-                pointer: Some(pos2(bar.margin + thumb_len / 2.0, y)),
-                primary_down: true,
-                primary_pressed: true,
+                pointers: vec![
+                    crate::PointerInput::mouse(pos2(bar.margin + thumb_len / 2.0, y))
+                        .with_down(true)
+                        .with_pressed(true),
+                ],
                 ..Default::default()
             },
         );
@@ -1458,8 +1635,9 @@ mod tests {
             ScrollBars::HORIZONTAL,
             vec2(400.0, 80.0),
             RawInput {
-                pointer: Some(pos2(100.0 - bar.margin, y)),
-                primary_down: true,
+                pointers: vec![
+                    crate::PointerInput::mouse(pos2(100.0 - bar.margin, y)).with_down(true),
+                ],
                 ..Default::default()
             },
         );

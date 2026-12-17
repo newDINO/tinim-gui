@@ -6,8 +6,7 @@ use tinim_paint_text::TextSystem;
 use tinim_text::TextLayout;
 
 use super::Ui;
-use super::layout::{Align2, allocate_space, available_size, pointer_over};
-use crate::input::RawInput;
+use super::layout::{Align2, allocate_space, available_size};
 
 mod button;
 mod drag_value;
@@ -21,27 +20,8 @@ mod toggle;
 pub use drag_value::{DragValueOptions, DragValueResponse, DragValueState};
 pub use image::{ImageFit, ImageOptions};
 pub use number_input::{NumberInputResponse, NumberInputState};
+pub use slider::SliderState;
 pub use text_edit::{TextEditResponse, TextEditState};
-
-/// Pointer state shared by interactive widgets.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Interaction {
-    pub hovered: bool,
-    pub pressed: bool,
-    pub down: bool,
-    pub released: bool,
-}
-
-/// Hit-tests `rect` once and derives the press edges every interactive widget reports.
-pub(super) fn interaction(clip: Rect, input: &RawInput, rect: Rect) -> Interaction {
-    let hovered = pointer_over(clip, input, rect);
-    Interaction {
-        hovered,
-        pressed: hovered && input.primary_pressed,
-        down: hovered && input.primary_down,
-        released: hovered && input.primary_released,
-    }
-}
 
 /// Whether `rect` has any visible area after the painter's current clip is applied.
 pub(super) fn is_visible(painter: &Painter, rect: Rect) -> bool {

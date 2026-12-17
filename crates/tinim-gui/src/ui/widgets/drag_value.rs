@@ -6,8 +6,9 @@ use tinim_paint::{Pos2, Rect, RectShape, Shape, Stroke, Vec2};
 
 use super::super::Ui;
 use super::super::layout::{Align2, allocate_space, available_size};
+use super::super::pointer::PointerState;
 use super::number_input::NumberInputState;
-use super::{interaction, is_visible, paint_text_rect};
+use super::{is_visible, paint_text_rect};
 use crate::cursor::CursorIcon;
 
 /// How many logical points the pointer must move before a press becomes a drag.
@@ -26,6 +27,7 @@ const MAX_DECIMALS: usize = 12;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DragValueState {
     edit: NumberInputState,
+    capture: PointerState,
     drag: Option<DragStart>,
 }
 
@@ -47,6 +49,7 @@ impl DragValueState {
     pub const fn new() -> Self {
         Self {
             edit: NumberInputState::new(),
+            capture: PointerState::new(),
             drag: None,
         }
     }
@@ -63,6 +66,7 @@ impl DragValueState {
     pub fn set_focused(&mut self, focused: bool) {
         self.edit.set_focused(focused);
         if !focused {
+            self.capture.cancel();
             self.drag = None;
         }
     }
@@ -235,6 +239,7 @@ impl Ui<'_> {
         // width is measured from the displayed value so entering edit mode does not move the
         // surrounding layout.
         if state.edit.is_focused() {
+            state.capture.cancel();
             state.drag = None;
             let old_value = *value;
             let response = self.with_style(
@@ -278,7 +283,7 @@ impl Ui<'_> {
 
         let rect = allocate_space(&mut self.layout, size, spacing);
 
-        let hit = interaction(self.clip, &self.ctx.input, rect);
+        let hit = self.pointer_interact(rect, &mut state.capture);
         if hit.hovered {
             self.set_cursor_icon(CursorIcon::ResizeHorizontal);
         }
@@ -294,8 +299,6 @@ impl Ui<'_> {
             }
         }
 
-        let pointer = self.ctx.input.pointer;
-        let primary_down = self.ctx.input.primary_down;
         let speed = sanitized_speed(options.speed);
         let slow = if self.ctx.input.modifiers.shift {
             0.1
@@ -305,7 +308,7 @@ impl Ui<'_> {
         let was_dragging = state.drag.is_some_and(|drag| drag.moved);
 
         if hit.pressed
-            && let Some(pointer) = pointer
+            && let Some(pointer) = hit.pos
         {
             state.drag = Some(DragStart {
                 pointer,
@@ -315,9 +318,9 @@ impl Ui<'_> {
             });
         }
 
-        if primary_down {
+        if hit.active {
             if let Some(drag) = state.drag.as_mut()
-                && let Some(pointer) = pointer
+                && let Some(pointer) = hit.pos
             {
                 let delta = pointer - drag.pointer;
                 drag.pointer = pointer;
@@ -345,10 +348,10 @@ impl Ui<'_> {
             }
         } else {
             let released = state.drag.take();
-            if self.ctx.input.primary_released
+            if hit.released
                 && let Some(drag) = released
                 && !drag.moved
-                && pointer.is_some_and(|pointer| rect.contains(pointer))
+                && hit.pos.is_some_and(|pointer| rect.contains(pointer))
             {
                 state.edit.begin_editing(*value);
             }
@@ -518,9 +521,11 @@ mod tests {
 
         let start = rect.center();
         let press = RawInput {
-            pointer: Some(start),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(start)
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, press, |ui| {
@@ -528,8 +533,7 @@ mod tests {
         });
 
         let drag = RawInput {
-            pointer: Some(start + vec2(20.0, 0.0)),
-            primary_down: true,
+            pointers: vec![crate::PointerInput::mouse(start + vec2(20.0, 0.0)).with_down(true)],
             ..Default::default()
         };
         let mut changed = false;
@@ -555,9 +559,11 @@ mod tests {
 
         let start = rect.center();
         let press = RawInput {
-            pointer: Some(start),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(start)
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, press, |ui| {
@@ -565,8 +571,7 @@ mod tests {
         });
 
         let drag = RawInput {
-            pointer: Some(start - vec2(0.0, 20.0)),
-            primary_down: true,
+            pointers: vec![crate::PointerInput::mouse(start - vec2(0.0, 20.0)).with_down(true)],
             modifiers: crate::Modifiers {
                 shift: true,
                 ..Default::default()
@@ -596,9 +601,11 @@ mod tests {
 
         let start = rect.center();
         let press = RawInput {
-            pointer: Some(start),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(start)
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, press, |ui| {
@@ -606,8 +613,7 @@ mod tests {
         });
 
         let drag = RawInput {
-            pointer: Some(start + vec2(100.0, 0.0)),
-            primary_down: true,
+            pointers: vec![crate::PointerInput::mouse(start + vec2(100.0, 0.0)).with_down(true)],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, drag, |ui| {
@@ -630,9 +636,11 @@ mod tests {
 
         let center = rect.center();
         let press = RawInput {
-            pointer: Some(center),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(center)
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, press, |ui| {
@@ -640,8 +648,7 @@ mod tests {
         });
 
         let release = RawInput {
-            pointer: Some(center),
-            primary_released: true,
+            pointers: vec![crate::PointerInput::mouse(center).with_released(true)],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, release, |ui| {
@@ -689,17 +696,18 @@ mod tests {
         });
         let center = rect.center();
         let press = RawInput {
-            pointer: Some(center),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(center)
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, press, |ui| {
             ui.drag_value_with(&mut value, &mut state, options.clone());
         });
         let release = RawInput {
-            pointer: Some(center),
-            primary_released: true,
+            pointers: vec![crate::PointerInput::mouse(center).with_released(true)],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, release, |ui| {
@@ -738,25 +746,25 @@ mod tests {
         });
         let start = rect.center();
         let press = RawInput {
-            pointer: Some(start),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(start)
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, press, |ui| {
             ui.drag_value(&mut value, &mut state);
         });
         let drag = RawInput {
-            pointer: Some(start + vec2(20.0, 0.0)),
-            primary_down: true,
+            pointers: vec![crate::PointerInput::mouse(start + vec2(20.0, 0.0)).with_down(true)],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, drag, |ui| {
             ui.drag_value(&mut value, &mut state);
         });
         let release = RawInput {
-            pointer: Some(start + vec2(20.0, 0.0)),
-            primary_released: true,
+            pointers: vec![crate::PointerInput::mouse(start + vec2(20.0, 0.0)).with_released(true)],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, release, |ui| {
@@ -778,7 +786,7 @@ mod tests {
         });
 
         let hover = RawInput {
-            pointer: Some(rect.center()),
+            pointers: vec![crate::PointerInput::mouse(rect.center())],
             ..Default::default()
         };
         let frame = context.run(vec2(300.0, 100.0), 1.0, hover, |ui| {
@@ -837,17 +845,18 @@ mod tests {
         });
         let center = rect.center();
         let press = RawInput {
-            pointer: Some(center),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(center)
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, press, |ui| {
             ui.drag_value_with(&mut value, &mut state, options.clone());
         });
         let release = RawInput {
-            pointer: Some(center),
-            primary_released: true,
+            pointers: vec![crate::PointerInput::mouse(center).with_released(true)],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, release, |ui| {
@@ -908,9 +917,11 @@ mod tests {
         let mut state = DragValueState::new();
 
         let press = RawInput {
-            pointer: Some(pos2(1.0, 1.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(1.0, 1.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, press, |ui| {

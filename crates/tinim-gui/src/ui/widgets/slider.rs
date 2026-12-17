@@ -6,9 +6,25 @@ use tinim_paint::{CircleShape, Pos2, Rect, RectShape, Shape, Vec2};
 
 use super::super::Ui;
 use super::super::layout::{allocate_space, available_size};
+use super::super::pointer::{PointerResponse, PointerState};
 use super::super::response::Response;
-use super::{interaction, is_visible};
+use super::is_visible;
 use crate::cursor::CursorIcon;
+
+/// Caller-owned state for [`Ui::slider`](crate::Ui::slider).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SliderState {
+    pointer: PointerState,
+}
+
+impl SliderState {
+    /// A slider with no active drag.
+    pub const fn new() -> Self {
+        Self {
+            pointer: PointerState::new(),
+        }
+    }
+}
 
 impl Ui<'_> {
     /// Draws a horizontal slider and updates `value` while the track is pressed or dragged.
@@ -16,9 +32,14 @@ impl Ui<'_> {
     /// The range is inclusive. Values outside the range are clamped, and a reversed range such as
     /// `1.0..=0.0` is treated as `0.0..=1.0`. Non-finite bounds make the slider read-only.
     ///
-    /// Like [`Ui::button`], this reports a press edge rather than a full click. Dragging only
-    /// continues while the pointer stays over the slider rectangle.
-    pub fn slider(&mut self, value: &mut f32, range: RangeInclusive<f32>) -> Response {
+    /// Dragging keeps control of the pointer after it leaves the slider rectangle until release.
+    /// Multiple pointers can drag separate widgets; one slider captures one pointer at a time.
+    pub fn slider(
+        &mut self,
+        value: &mut f32,
+        range: RangeInclusive<f32>,
+        state: &mut SliderState,
+    ) -> Response {
         let slider = self.ctx.style().slider.clone();
         let track_height = slider.track_height.max(0.0);
         let handle_radius = slider.handle_radius.max(0.0);
@@ -36,7 +57,7 @@ impl Ui<'_> {
             *value = clamp_slider_value(*value, min, max);
         }
 
-        let hit = interaction(self.clip, &self.ctx.input, rect);
+        let hit: PointerResponse = self.pointer_interact(rect, &mut state.pointer);
         if hit.hovered {
             self.set_cursor_icon(CursorIcon::Pointer);
         }
@@ -52,8 +73,8 @@ impl Ui<'_> {
 
         if interactive
             && track_width > 0.0
-            && (hit.pressed || hit.down)
-            && let Some(pointer) = self.ctx.input.pointer
+            && (hit.active || hit.released)
+            && let Some(pointer) = hit.pos
         {
             let t = ((pointer.x - track.min.x) / track_width).clamp(0.0, 1.0);
             *value = min + (max - min) * t;
@@ -126,26 +147,29 @@ fn clamp_slider_value(value: f32, min: f32, max: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use crate::ui::test_util::context;
-    use crate::{CursorIcon, RawInput, Rect, vec2};
+    use crate::{CursorIcon, RawInput, Rect, SliderState, vec2};
 
     #[test]
     fn slider_maps_the_pointer_position_to_the_value() {
+        let mut slider = SliderState::new();
         let mut context = context();
         let mut value = 0.0;
         let mut rect = Rect::NOTHING;
 
         let _ = context.run(vec2(300.0, 100.0), 1.0, RawInput::default(), |ui| {
-            rect = ui.slider(&mut value, 0.0..=10.0).rect;
+            rect = ui.slider(&mut value, 0.0..=10.0, &mut slider).rect;
         });
 
         let input = RawInput {
-            pointer: Some(rect.center()),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(rect.center())
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, input, |ui| {
-            ui.slider(&mut value, 0.0..=10.0);
+            ui.slider(&mut value, 0.0..=10.0, &mut slider);
         });
 
         assert!((value - 5.0).abs() < 0.01, "value was {value}");
@@ -153,11 +177,12 @@ mod tests {
 
     #[test]
     fn slider_clamps_values_to_the_range() {
+        let mut slider = SliderState::new();
         let mut context = context();
         let mut value = 20.0;
 
         let _ = context.run(vec2(300.0, 100.0), 1.0, RawInput::default(), |ui| {
-            ui.slider(&mut value, 0.0..=10.0);
+            ui.slider(&mut value, 0.0..=10.0, &mut slider);
         });
 
         assert_eq!(value, 10.0);
@@ -165,22 +190,25 @@ mod tests {
 
     #[test]
     fn slider_accepts_a_reversed_range() {
+        let mut slider = SliderState::new();
         let mut context = context();
         let mut value = 5.0;
         let mut rect = Rect::NOTHING;
 
         let _ = context.run(vec2(300.0, 100.0), 1.0, RawInput::default(), |ui| {
-            rect = ui.slider(&mut value, 10.0..=0.0).rect;
+            rect = ui.slider(&mut value, 10.0..=0.0, &mut slider).rect;
         });
 
         let input = RawInput {
-            pointer: Some(rect.center()),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(rect.center())
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, input, |ui| {
-            ui.slider(&mut value, 10.0..=0.0);
+            ui.slider(&mut value, 10.0..=0.0, &mut slider);
         });
 
         assert!((value - 5.0).abs() < 0.01, "value was {value}");
@@ -188,20 +216,21 @@ mod tests {
 
     #[test]
     fn slider_keeps_the_value_while_hovered_without_a_press() {
+        let mut slider = SliderState::new();
         let mut context = context();
         let mut value = 3.0;
         let mut rect = Rect::NOTHING;
 
         let _ = context.run(vec2(300.0, 100.0), 1.0, RawInput::default(), |ui| {
-            rect = ui.slider(&mut value, 0.0..=10.0).rect;
+            rect = ui.slider(&mut value, 0.0..=10.0, &mut slider).rect;
         });
 
         let hover = RawInput {
-            pointer: Some(rect.center()),
+            pointers: vec![crate::PointerInput::mouse(rect.center())],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, hover, |ui| {
-            ui.slider(&mut value, 0.0..=10.0);
+            ui.slider(&mut value, 0.0..=10.0, &mut slider);
         });
 
         assert_eq!(value, 3.0);
@@ -209,13 +238,14 @@ mod tests {
 
     #[test]
     fn slider_paints_the_filled_track_and_handle() {
+        let mut slider = SliderState::new();
         let mut context = context();
         let filled = context.style().slider.filled;
         let handle = context.style().slider.handle;
         let mut value = 0.5;
 
         let frame = context.run(vec2(300.0, 100.0), 1.0, RawInput::default(), |ui| {
-            ui.slider(&mut value, 0.0..=1.0);
+            ui.slider(&mut value, 0.0..=1.0, &mut slider);
         });
 
         assert!(
@@ -236,20 +266,21 @@ mod tests {
 
     #[test]
     fn slider_requests_the_pointer_cursor_while_hovered() {
+        let mut slider = SliderState::new();
         let mut context = context();
         let mut value = 0.0;
         let mut rect = Rect::NOTHING;
 
         let _ = context.run(vec2(300.0, 100.0), 1.0, RawInput::default(), |ui| {
-            rect = ui.slider(&mut value, 0.0..=1.0).rect;
+            rect = ui.slider(&mut value, 0.0..=1.0, &mut slider).rect;
         });
 
         let hover = RawInput {
-            pointer: Some(rect.center()),
+            pointers: vec![crate::PointerInput::mouse(rect.center())],
             ..Default::default()
         };
         let frame = context.run(vec2(300.0, 100.0), 1.0, hover, |ui| {
-            ui.slider(&mut value, 0.0..=1.0);
+            ui.slider(&mut value, 0.0..=1.0, &mut slider);
         });
 
         assert_eq!(frame.platform.cursor_icon, CursorIcon::Pointer);

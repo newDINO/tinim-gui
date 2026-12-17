@@ -5,7 +5,7 @@ use tinim_paint::{RectShape, Shape, Vec2};
 use super::super::Ui;
 use super::super::layout::{Align2, allocate_space};
 use super::super::response::Response;
-use super::{interaction, is_visible, paint_text_rect};
+use super::{is_visible, paint_text_rect};
 use crate::cursor::CursorIcon;
 
 impl Ui<'_> {
@@ -50,18 +50,18 @@ impl Ui<'_> {
         let font = self.ctx.style().font.clone();
         let spacing = self.spacing();
 
-        let layout = self
+        let text_size = self
             .ctx
             .text_cache
-            .layout(&self.ctx.text_system, text, &font, None);
-        let text_size = layout.size();
+            .layout(&self.ctx.text_system, text, &font, None)
+            .size();
         let size = Vec2::new(
             (text_size.x + button.padding.x * 2.0).max(button.min_size.x),
             (text_size.y + button.padding.y * 2.0).max(button.min_size.y),
         );
         let rect = allocate_space(&mut self.layout, size, spacing);
 
-        let hit = interaction(self.clip, &self.ctx.input, rect);
+        let hit = self.interact(rect);
         if hit.hovered {
             // The text layout above keeps `text_cache` borrowed; assign the field directly
             // instead of calling `Ui::set_cursor_icon`, which borrows all of `self`.
@@ -93,6 +93,10 @@ impl Ui<'_> {
                 button.text
             };
 
+            let layout = self
+                .ctx
+                .text_cache
+                .layout(&self.ctx.text_system, text, &font, None);
             paint_text_rect(
                 &mut self.ctx.text_system,
                 &mut self.ctx.painter,
@@ -125,9 +129,11 @@ mod tests {
         let mut pressed = None;
 
         let input = RawInput {
-            pointer: Some(pos2(1.0, 1.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(1.0, 1.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(200.0, 100.0), 1.0, input, |ui| {
@@ -141,7 +147,7 @@ mod tests {
     fn button_requests_pointer_cursor_only_while_hovered() {
         let mut context = context();
         let hover = RawInput {
-            pointer: Some(pos2(1.0, 1.0)),
+            pointers: vec![crate::PointerInput::mouse(pos2(1.0, 1.0))],
             ..Default::default()
         };
 
@@ -163,9 +169,11 @@ mod tests {
         let mut pressed = None;
 
         let input = RawInput {
-            pointer: Some(pos2(500.0, 500.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(500.0, 500.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(200.0, 100.0), 1.0, input, |ui| {
@@ -205,9 +213,11 @@ mod tests {
         let mut value = 1;
 
         let input = RawInput {
-            pointer: Some(pos2(1.0, 1.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(1.0, 1.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(200.0, 100.0), 1.0, input, |ui| {

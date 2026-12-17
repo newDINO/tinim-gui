@@ -5,7 +5,7 @@ use std::ops::{Deref, DerefMut};
 use tinim_gui::{
     Align, Align2, Color32, Context, CursorIcon, DragValueOptions, DragValueState, Edges,
     FlowConfig, FrameStyle, ImageData, ImageFit, ImageOptions, NumberInputState, Rect, Response,
-    ScrollState, Stroke, TextEditState, TextureHandle, Ui, vec2,
+    ScrollState, SliderState, Stroke, TextEditState, TextureHandle, Ui, vec2,
 };
 
 use super::page;
@@ -25,6 +25,7 @@ pub(crate) struct WidgetsPage {
     value: f32,
     number_input: NumberInputState,
     drag_value: DragValueState,
+    slider: SliderState,
 }
 
 /// A custom wrapper of Ui with [`Self::sized_horizontal`] to
@@ -70,6 +71,7 @@ impl WidgetsPage {
             value: 42.0,
             number_input: NumberInputState::new(),
             drag_value: DragValueState::new(),
+            slider: SliderState::new(),
         }
     }
 
@@ -192,7 +194,7 @@ impl WidgetsPage {
                     .with_suffix(" px")
                     .with_max_decimals(2),
             );
-            let slider = ui.slider(&mut self.value, 0.0..=100.0);
+            let slider = ui.slider(&mut self.value, 0.0..=100.0, &mut self.slider);
             ui.label(&format!(
                 "value: {:.2} | input focused: {} | drag editing: {} | dragging: {} | changed: {} | submitted: {} | slider hovered: {} | down: {}",
                 self.value,

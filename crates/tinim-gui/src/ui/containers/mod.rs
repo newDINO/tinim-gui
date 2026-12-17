@@ -956,9 +956,11 @@ mod tests {
         let mut pressed = None;
 
         let input = RawInput {
-            pointer: Some(pos2(1.0, 95.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(1.0, 95.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(200.0, 200.0), 1.0, input, |ui| {

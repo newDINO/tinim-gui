@@ -5,6 +5,7 @@
 
 mod containers;
 mod layout;
+mod pointer;
 mod response;
 mod widgets;
 
@@ -15,30 +16,32 @@ pub use containers::{
     FrameResponse, PaneResponse, ScrollBarAxis, ScrollBars, ScrollResponse, ScrollState,
 };
 pub use layout::{Align, Align2, FlowConfig, FlowSize};
+pub use pointer::{PointerResponse, PointerState};
 pub use response::Response;
 pub use widgets::{
     DragValueOptions, DragValueResponse, DragValueState, ImageFit, ImageOptions,
-    NumberInputResponse, NumberInputState, TextEditResponse, TextEditState,
+    NumberInputResponse, NumberInputState, SliderState, TextEditResponse, TextEditState,
 };
+
+use std::cell::RefCell;
 
 use tinim_paint::{Pos2, Rect, Shape, Vec2, vec2};
 
 use crate::context::Context;
 use crate::cursor::CursorIcon;
-use crate::input::RawInput;
+use crate::input::{PointerId, RawInput};
 use crate::style::{Edges, Style};
 
-use layout::{
-    Axis, Direction, Layout, allocate_space, available_size, next_pos, pointer_over,
-    sanitize_extent,
-};
+use layout::{Axis, Direction, Layout, allocate_space, available_size, next_pos, sanitize_extent};
 
 /// Builds one frame's widgets.
 ///
 /// Widgets normally follow the current region's flow, or start at an absolute position with
 /// [`Ui::place_at`] or an offset from the region origin with [`Ui::place_relative`]. Overlapping
-/// widgets are painted in declaration order, but hit testing does not resolve occlusion: a later
-/// widget does not suppress an earlier widget's `hovered`/`pressed`.
+/// widgets are painted in declaration order. A pointer that presses, is held, or is released
+/// inside a widget is claimed by the first interactive widget built at that position, so later
+/// widgets ignore that pointer for the frame. Hovering alone does not claim a pointer, so
+/// overlapping widgets may both report `hovered`.
 pub struct Ui<'a> {
     ctx: &'a mut Context,
     /// Layout state of the region currently being built. Nested containers swap it out and restore
@@ -49,6 +52,8 @@ pub struct Ui<'a> {
     clip: Rect,
     /// Scroll delta not yet consumed by a scrollable.
     scroll_remaining: Vec2,
+    /// Pointers already claimed by an interactive widget during this frame.
+    claimed_pointers: RefCell<Vec<PointerId>>,
 }
 
 impl<'a> Ui<'a> {
@@ -64,7 +69,30 @@ impl<'a> Ui<'a> {
             layout: Layout::new(rect, rect.min, FlowConfig::vertical()),
             clip: rect,
             scroll_remaining,
+            claimed_pointers: RefCell::new(Vec::new()),
         }
+    }
+
+    /// Whether `id` has already been claimed by an interactive widget this frame.
+    pub(crate) fn pointer_claimed(&self, id: PointerId) -> bool {
+        self.claimed_pointers.borrow().contains(&id)
+    }
+
+    /// Claims `id` for the rest of this frame.
+    pub(crate) fn claim_pointer(&self, id: PointerId) {
+        let mut claimed = self.claimed_pointers.borrow_mut();
+        if !claimed.contains(&id) {
+            claimed.push(id);
+        }
+    }
+
+    /// Whether any pointer is positioned inside `rect` and the current clip.
+    pub(crate) fn pointer_inside(&self, rect: Rect) -> bool {
+        self.ctx.input.pointers.iter().any(|pointer| {
+            pointer
+                .pos
+                .is_some_and(|pos| rect.contains(pos) && self.clip.contains(pos))
+        })
     }
 
     /// Paint a shape with absolute coordinate.
@@ -129,25 +157,145 @@ impl<'a> Ui<'a> {
         allocate_space(&mut self.layout, size, spacing)
     }
 
-    /// Hit-tests an arbitrary rectangle against the pointer.
+    /// Hit-tests an arbitrary rectangle against the pointers.
     ///
     /// `rect` is in absolute logical coordinates, like the rectangles returned by widgets. The
     /// result is clipped to the current region, so the part of `rect` outside a [`Ui::pane`] does
     /// not react. This does not allocate space, advance the cursor or paint anything, which makes
     /// it useful for containers and custom widgets whose rectangle is already known.
     ///
+    /// Pointers that press, are held, or are released inside `rect` are claimed for the rest of
+    /// the frame so later widgets do not react to the same pointer. Hovering alone does not claim
+    /// a pointer.
+    ///
     /// This only reports the pointer state. Interactable regions that want a cursor can call
     /// [`Ui::set_cursor_icon`] while this response is hovered.
     pub fn interact(&self, rect: Rect) -> Response {
-        let input = &self.ctx.input;
-        let hovered = pointer_over(self.clip, input, rect);
+        let mut hovered = false;
+        let mut pressed = false;
+        let mut down = false;
+        let mut released = false;
+        let mut to_claim = Vec::new();
+
+        for pointer in &self.ctx.input.pointers {
+            if self.pointer_claimed(pointer.id) {
+                continue;
+            }
+            let Some(pos) = pointer.pos else {
+                continue;
+            };
+            if !rect.contains(pos) || !self.clip.contains(pos) {
+                continue;
+            }
+            hovered = true;
+            if pointer.pressed {
+                pressed = true;
+                to_claim.push(pointer.id);
+            }
+            if pointer.down {
+                down = true;
+                to_claim.push(pointer.id);
+            }
+            if pointer.released {
+                released = true;
+                to_claim.push(pointer.id);
+            }
+        }
+        for id in to_claim {
+            self.claim_pointer(id);
+        }
+
         Response {
             rect,
             hovered,
-            pressed: hovered && input.primary_pressed,
-            down: hovered && input.primary_down,
-            released: hovered && input.primary_released,
+            pressed,
+            down,
+            released,
         }
+    }
+
+    /// Captures one pointer that presses inside `rect`.
+    ///
+    /// While `state` holds a captured pointer, the pointer keeps updating the response even after
+    /// it leaves `rect` or the current clip, and it is claimed so other widgets ignore it. On the
+    /// frame the pointer goes up (or disappears from the input snapshot), `released` is true and
+    /// the capture is cleared for the next frame.
+    ///
+    /// The returned `pos` is the captured pointer's logical position. It is `None` when the
+    /// captured pointer has no position (for example after the cursor left the window).
+    pub fn pointer_interact(&self, rect: Rect, state: &mut PointerState) -> PointerResponse {
+        let mut response = PointerResponse {
+            rect,
+            hovered: false,
+            active: false,
+            pressed: false,
+            down: false,
+            released: false,
+            pointer: None,
+            pos: None,
+            delta: Vec2::ZERO,
+            kind: None,
+        };
+
+        if let Some(id) = state.active {
+            self.claim_pointer(id);
+            let pointer = self.ctx.input.pointers.iter().find(|p| p.id == id).copied();
+            response.pointer = Some(id);
+            match pointer {
+                Some(pointer) => {
+                    response.kind = Some(pointer.kind);
+                    response.pos = pointer.pos;
+                    response.delta = pointer.delta;
+                    response.hovered = pointer
+                        .pos
+                        .is_some_and(|pos| rect.contains(pos) && self.clip.contains(pos));
+                    response.down = pointer.down;
+                    if pointer.down {
+                        response.active = true;
+                    } else {
+                        response.released = true;
+                        state.active = None;
+                    }
+                }
+                None => {
+                    response.released = true;
+                    state.active = None;
+                }
+            }
+            return response;
+        }
+
+        let mut candidate = None;
+        for pointer in &self.ctx.input.pointers {
+            if self.pointer_claimed(pointer.id) {
+                continue;
+            }
+            let Some(pos) = pointer.pos else {
+                continue;
+            };
+            if !rect.contains(pos) || !self.clip.contains(pos) {
+                continue;
+            }
+            response.hovered = true;
+            if pointer.pressed && pointer.down && candidate.is_none() {
+                candidate = Some(*pointer);
+            }
+        }
+
+        if let Some(pointer) = candidate {
+            self.claim_pointer(pointer.id);
+            state.active = Some(pointer.id);
+            response.active = true;
+            response.pressed = true;
+            response.down = true;
+            response.hovered = true;
+            response.pointer = Some(pointer.id);
+            response.pos = pointer.pos;
+            response.delta = pointer.delta;
+            response.kind = Some(pointer.kind);
+        }
+
+        response
     }
 
     /// Requests the mouse cursor icon used while the pointer is over a widget.
@@ -403,11 +551,11 @@ mod tests {
         let mut seen_pointer = None;
         let pointer = pos2(25.0, 35.0);
         let input = RawInput {
-            pointer: Some(pointer),
+            pointers: vec![crate::PointerInput::mouse(pointer)],
             ..Default::default()
         };
         let _ = context.run(vec2(100.0, 100.0), 1.0, input, |ui| {
-            seen_pointer = ui.input().pointer;
+            seen_pointer = ui.input().pointers.first().and_then(|pointer| pointer.pos);
             ui.paint_shape(crate::Shape::Circle(crate::CircleShape::new(
                 pointer,
                 10.0,
@@ -426,8 +574,7 @@ mod tests {
         let mut outside = None;
 
         let inside_input = RawInput {
-            pointer: Some(pos2(15.0, 15.0)),
-            primary_released: true,
+            pointers: vec![crate::PointerInput::mouse(pos2(15.0, 15.0)).with_released(true)],
             ..Default::default()
         };
         let _ = context.run(vec2(200.0, 200.0), 1.0, inside_input, |ui| {
@@ -436,8 +583,7 @@ mod tests {
         assert!(inside.unwrap().released);
 
         let outside_input = RawInput {
-            pointer: Some(pos2(150.0, 150.0)),
-            primary_released: true,
+            pointers: vec![crate::PointerInput::mouse(pos2(150.0, 150.0)).with_released(true)],
             ..Default::default()
         };
         let _ = context.run(vec2(200.0, 200.0), 1.0, outside_input, |ui| {
@@ -576,9 +722,11 @@ mod tests {
         let mut outside_response = None;
 
         let input = RawInput {
-            pointer: Some(pos2(15.0, 15.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(15.0, 15.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(200.0, 200.0), 1.0, input, |ui| {
@@ -609,7 +757,7 @@ mod tests {
         let mut hovered_at = |pointer| {
             let mut hovered = None;
             let input = RawInput {
-                pointer: Some(pointer),
+                pointers: vec![crate::PointerInput::mouse(pointer)],
                 ..Default::default()
             };
             let _ = context.run(vec2(200.0, 200.0), 1.0, input, |ui| {
@@ -623,6 +771,128 @@ mod tests {
         assert!(hovered_at(pos2(10.0, 45.0)));
         // The pointer is over `rect`, but the pane's clip ends at y=50.
         assert!(!hovered_at(pos2(10.0, 55.0)));
+    }
+
+    #[test]
+    fn pointer_interact_captures_one_pointer_beyond_the_rect() {
+        let mut context = context();
+        let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(40.0, 40.0));
+        let mut state = PointerState::new();
+        let touch = crate::PointerInput::touch(crate::PointerId(1), pos2(15.0, 15.0))
+            .with_down(true)
+            .with_pressed(true);
+        let other = crate::PointerInput::touch(crate::PointerId(2), pos2(110.0, 110.0))
+            .with_down(true)
+            .with_pressed(true);
+        let mut first = None;
+        let input = RawInput {
+            pointers: vec![touch, other],
+            ..Default::default()
+        };
+        let _ = context.run(vec2(200.0, 200.0), 1.0, input, |ui| {
+            first = Some(ui.pointer_interact(rect, &mut state));
+        });
+        let first = first.unwrap();
+        assert!(first.pressed);
+        assert!(first.active);
+        assert_eq!(first.pointer, Some(touch.id));
+
+        // The captured pointer leaves the rect while another pointer presses inside it.
+        let moved = crate::PointerInput {
+            pos: Some(pos2(150.0, 150.0)),
+            delta: vec2(135.0, 135.0),
+            ..touch
+        };
+        let input = RawInput {
+            pointers: vec![moved, other],
+            ..Default::default()
+        };
+        let mut second = None;
+        let _ = context.run(vec2(200.0, 200.0), 1.0, input, |ui| {
+            second = Some(ui.pointer_interact(rect, &mut state));
+        });
+        let second = second.unwrap();
+        assert!(second.active);
+        assert!(!second.pressed);
+        assert_eq!(second.pointer, Some(touch.id));
+        assert_eq!(second.pos, Some(pos2(150.0, 150.0)));
+        assert_eq!(second.delta, vec2(135.0, 135.0));
+
+        let released = crate::PointerInput {
+            pos: Some(pos2(150.0, 150.0)),
+            down: false,
+            released: true,
+            ..moved
+        };
+        let input = RawInput {
+            pointers: vec![released],
+            ..Default::default()
+        };
+        let mut third = None;
+        let _ = context.run(vec2(200.0, 200.0), 1.0, input, |ui| {
+            third = Some(ui.pointer_interact(rect, &mut state));
+        });
+        let third = third.unwrap();
+        assert!(third.released);
+        assert!(!third.active);
+        assert!(!state.is_active());
+    }
+
+    #[test]
+    fn one_pointer_does_not_activate_two_overlapping_widgets() {
+        let mut context = context();
+        let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(40.0, 40.0));
+        let input = RawInput {
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(20.0, 20.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
+            ..Default::default()
+        };
+        let mut first = None;
+        let mut second = None;
+        let _ = context.run(vec2(200.0, 200.0), 1.0, input, |ui| {
+            first = Some(ui.interact(rect));
+            second = Some(ui.interact(rect));
+        });
+        let first = first.unwrap();
+        let second = second.unwrap();
+        assert!(first.pressed);
+        assert!(!second.hovered);
+        assert!(!second.pressed);
+        assert!(!second.down);
+    }
+
+    #[test]
+    fn two_pointers_can_capture_two_widgets_in_the_same_frame() {
+        let mut context = context();
+        let left = Rect::from_min_size(pos2(0.0, 0.0), vec2(50.0, 50.0));
+        let right = Rect::from_min_size(pos2(100.0, 0.0), vec2(50.0, 50.0));
+        let mut left_state = PointerState::new();
+        let mut right_state = PointerState::new();
+        let touch1 = crate::PointerInput::touch(crate::PointerId(1), pos2(10.0, 10.0))
+            .with_down(true)
+            .with_pressed(true);
+        let touch2 = crate::PointerInput::touch(crate::PointerId(2), pos2(110.0, 10.0))
+            .with_down(true)
+            .with_pressed(true);
+        let input = RawInput {
+            pointers: vec![touch1, touch2],
+            ..Default::default()
+        };
+        let mut left_response = None;
+        let mut right_response = None;
+        let _ = context.run(vec2(200.0, 200.0), 1.0, input, |ui| {
+            left_response = Some(ui.pointer_interact(left, &mut left_state));
+            right_response = Some(ui.pointer_interact(right, &mut right_state));
+        });
+        let left_response = left_response.unwrap();
+        let right_response = right_response.unwrap();
+        assert!(left_response.pressed);
+        assert_eq!(left_response.pointer, Some(touch1.id));
+        assert!(right_response.pressed);
+        assert_eq!(right_response.pointer, Some(touch2.id));
     }
 
     #[test]

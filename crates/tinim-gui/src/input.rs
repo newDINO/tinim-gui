@@ -74,21 +74,120 @@ impl ImeInput {
     }
 }
 
+/// Stable identity of one pointer during a gesture.
+///
+/// The mouse, pen and each touch contact have different ids. A backend assigns a new id to each
+/// touch contact; the mouse uses [`PointerId::MOUSE`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct PointerId(pub u64);
+
+impl PointerId {
+    /// The id used by the mouse pointer.
+    pub const MOUSE: Self = Self(0);
+}
+
+/// The device kind that produced a pointer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum PointerKind {
+    #[default]
+    Mouse,
+    Touch,
+    Pen,
+}
+
+/// One pointer in the frame's input snapshot.
+///
+/// `pressed` and `released` are edges: they are true only on the frame in which the pointer
+/// changed between up and down. `down` is the state at the end of the frame. `pos` is `None` when
+/// the pointer has left the window or its position is otherwise unknown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PointerInput {
+    pub id: PointerId,
+    pub kind: PointerKind,
+    /// Position in logical points, relative to the window's top-left corner.
+    pub pos: Option<Pos2>,
+    /// Whether the pointer is currently held down.
+    pub down: bool,
+    /// The pointer was pressed during this frame.
+    pub pressed: bool,
+    /// The pointer was released during this frame.
+    pub released: bool,
+    /// Movement of the pointer during this frame in logical points.
+    pub delta: Vec2,
+}
+
+impl Default for PointerInput {
+    fn default() -> Self {
+        Self {
+            id: PointerId::MOUSE,
+            kind: PointerKind::Mouse,
+            pos: None,
+            down: false,
+            pressed: false,
+            released: false,
+            delta: Vec2::ZERO,
+        }
+    }
+}
+
+impl PointerInput {
+    /// A mouse pointer at `pos` with no button held.
+    pub fn mouse(pos: Pos2) -> Self {
+        Self {
+            id: PointerId::MOUSE,
+            kind: PointerKind::Mouse,
+            pos: Some(pos),
+            ..Self::default()
+        }
+    }
+
+    /// A touch contact with pointer id `id` at `pos`.
+    pub fn touch(id: PointerId, pos: Pos2) -> Self {
+        Self {
+            id,
+            kind: PointerKind::Touch,
+            pos: Some(pos),
+            ..Self::default()
+        }
+    }
+
+    /// Sets whether the pointer is held down.
+    pub fn with_down(mut self, down: bool) -> Self {
+        self.down = down;
+        self
+    }
+
+    /// Sets the press edge.
+    pub fn with_pressed(mut self, pressed: bool) -> Self {
+        self.pressed = pressed;
+        self
+    }
+
+    /// Sets the release edge.
+    pub fn with_released(mut self, released: bool) -> Self {
+        self.released = released;
+        self
+    }
+
+    /// Sets the frame movement delta.
+    pub fn with_delta(mut self, delta: Vec2) -> Self {
+        self.delta = delta;
+        self
+    }
+}
+
 /// Everything the GUI needs to know about input for one frame.
 ///
-/// `primary_pressed` and `primary_released` are edges: they are true only on the frame in
-/// which the button changed state. `primary_down` is the state at the end of the frame.
+/// `pointers` contains every pointer visible or active in this frame. Multiple touch contacts are
+/// separate entries with distinct [`PointerId`]s, so widgets can capture one pointer while other
+/// pointers continue to interact elsewhere.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RawInput {
-    /// Pointer position in logical points, relative to the window's top-left corner.
-    pub pointer: Option<Pos2>,
-    /// Whether the primary mouse button is currently held.
-    pub primary_down: bool,
-    /// The primary button was pressed during this frame.
-    pub primary_pressed: bool,
-    /// The primary button was released during this frame.
-    pub primary_released: bool,
-    /// Scroll delta in logical points. Positive x scrolls right, positive y scrolls up.
+    /// All active or visible pointers in this frame.
+    pub pointers: Vec<PointerInput>,
+    /// Wheel scroll delta in logical points. Positive x scrolls right, positive y scrolls up.
+    ///
+    /// Touch dragging is reported through [`RawInput::pointers`], not through `scroll`.
     pub scroll: Vec2,
     pub modifiers: Modifiers,
     /// Text produced by keyboard input during this frame.
@@ -104,8 +203,6 @@ pub struct RawInput {
     /// Native reads are immediate; browser reads are asynchronous, so the text may arrive in a
     /// later frame. `None` means no paste was requested or the clipboard was unavailable.
     pub pasted_text: Option<String>,
-    /// Whether `scroll` came from dragging the pointer (a touch gesture) rather than a wheel.
-    pub scroll_dragging: bool,
     /// Seconds since the previous frame. Used to animate scroll inertia; zero when unknown.
     pub dt: f32,
 }
@@ -117,11 +214,25 @@ impl RawInput {
     pub fn command(&self) -> bool {
         self.modifiers.command()
     }
+
+    /// Returns the pointer with `id`, if it is present in this frame.
+    pub fn pointer(&self, id: PointerId) -> Option<&PointerInput> {
+        self.pointers.iter().find(|pointer| pointer.id == id)
+    }
+
+    /// A snapshot with one pointer and no other input.
+    pub fn with_pointer(pointer: PointerInput) -> Self {
+        Self {
+            pointers: vec![pointer],
+            ..Self::default()
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tinim_paint::{pos2, vec2};
 
     #[test]
     fn command_accepts_ctrl_or_logo_but_not_altgr() {
@@ -148,5 +259,18 @@ mod tests {
             .command()
         );
         assert!(!Modifiers::default().command());
+    }
+
+    #[test]
+    fn pointer_constructors_set_kind_and_id() {
+        let mouse = PointerInput::mouse(pos2(1.0, 2.0));
+        assert_eq!(mouse.id, PointerId::MOUSE);
+        assert_eq!(mouse.kind, PointerKind::Mouse);
+
+        let touch = PointerInput::touch(PointerId(1), pos2(3.0, 4.0));
+        assert_eq!(touch.id, PointerId(1));
+        assert_ne!(touch.id, PointerId::MOUSE);
+        assert_eq!(touch.kind, PointerKind::Touch);
+        assert_eq!(touch.delta, vec2(0.0, 0.0));
     }
 }

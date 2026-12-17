@@ -5,7 +5,7 @@ use tinim_paint::{CircleShape, Pos2, Rect, RectShape, Shape, Stroke, Vec2};
 use super::super::Ui;
 use super::super::layout::allocate_space;
 use super::super::response::Response;
-use super::{interaction, is_visible};
+use super::is_visible;
 use crate::cursor::CursorIcon;
 
 impl Ui<'_> {
@@ -17,7 +17,7 @@ impl Ui<'_> {
         let spacing = self.spacing();
         let rect = allocate_space(&mut self.layout, checkbox.size, spacing);
 
-        let hit = interaction(self.clip, &self.ctx.input, rect);
+        let hit = self.interact(rect);
         if hit.hovered {
             self.set_cursor_icon(CursorIcon::Pointer);
         }
@@ -71,7 +71,7 @@ impl Ui<'_> {
         let size = Vec2::splat(radio.radius * 2.0);
         let rect = allocate_space(&mut self.layout, size, spacing);
 
-        let hit = interaction(self.clip, &self.ctx.input, rect);
+        let hit = self.interact(rect);
         if hit.hovered {
             self.set_cursor_icon(CursorIcon::Pointer);
         }
@@ -148,7 +148,7 @@ mod tests {
         let mut context = context();
         let mut checked = false;
         let hover = RawInput {
-            pointer: Some(pos2(1.0, 1.0)),
+            pointers: vec![crate::PointerInput::mouse(pos2(1.0, 1.0))],
             ..Default::default()
         };
 
@@ -164,9 +164,11 @@ mod tests {
         let mut checked = false;
 
         let input = RawInput {
-            pointer: Some(pos2(1.0, 1.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(1.0, 1.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(200.0, 100.0), 1.0, input, |ui| {
@@ -194,9 +196,11 @@ mod tests {
         let mut checked = false;
 
         let input = RawInput {
-            pointer: Some(pos2(500.0, 500.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(500.0, 500.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(200.0, 100.0), 1.0, input, |ui| {
@@ -233,9 +237,11 @@ mod tests {
         let mut pressed = None;
 
         let input = RawInput {
-            pointer: Some(pos2(1.0, 1.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(1.0, 1.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(200.0, 100.0), 1.0, input, |ui| {
@@ -251,9 +257,11 @@ mod tests {
         let mut value = 1;
 
         let input = RawInput {
-            pointer: Some(pos2(1.0, 1.0)),
-            primary_down: true,
-            primary_pressed: true,
+            pointers: vec![
+                crate::PointerInput::mouse(pos2(1.0, 1.0))
+                    .with_down(true)
+                    .with_pressed(true),
+            ],
             ..Default::default()
         };
         let _ = context.run(vec2(200.0, 100.0), 1.0, input, |ui| {

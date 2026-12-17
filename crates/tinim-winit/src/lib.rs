@@ -1,6 +1,8 @@
 //! Input translation from winit's [`WindowEvent`] to [`tinim_gui::RawInput`].
 //!
-//! Touches drive the primary pointer: a tap clicks on release, and dragging scrolls.
+//! The mouse and every touch contact are forwarded as independent pointers with stable ids.
+//! Touch contacts press on `Started`, move while held, and release on `Ended` or `Cancelled`;
+//! touch dragging is not converted into wheel scrolling here.
 //!
 //! On native platforms, IME events are forwarded as composition state and committed text, and
 //! [`PlatformOutput::ime`] enables IME input while a text widget is focused and positions the
@@ -29,8 +31,8 @@
 use std::ops::Range;
 
 use tinim_gui::{
-    CursorIcon, ImeInput, ImeOutput, Key, Modifiers, PlatformOutput, Pos2, RawInput, Rect, Vec2,
-    pos2, vec2,
+    CursorIcon, ImeInput, ImeOutput, Key, Modifiers, PlatformOutput, PointerId, PointerInput,
+    PointerKind, Pos2, RawInput, Rect, Vec2, pos2, vec2,
 };
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
@@ -44,9 +46,6 @@ pub use clipboard::Clipboard;
 
 /// One wheel line is translated to this many logical points.
 const LINE_HEIGHT: f32 = 50.0;
-
-/// How far a finger may wander before a touch becomes a drag instead of a click, in logical points.
-const TOUCH_SLOP: f32 = 8.0;
 
 /// Applies the platform output of a frame to a winit window.
 ///
@@ -167,17 +166,65 @@ impl ImeState {
     }
 }
 
+/// One tracked pointer in the winit input adapter.
+#[derive(Clone, Debug)]
+struct PointerEntry {
+    id: PointerId,
+    kind: PointerKind,
+    /// The winit touch id for touch contacts; `None` for the mouse.
+    touch_id: Option<u64>,
+    pos: Option<Pos2>,
+    down: bool,
+    pressed: bool,
+    released: bool,
+    delta: Vec2,
+    remove_after_take: bool,
+}
+
+impl PointerEntry {
+    fn mouse() -> Self {
+        Self {
+            id: PointerId::MOUSE,
+            kind: PointerKind::Mouse,
+            touch_id: None,
+            pos: None,
+            down: false,
+            pressed: false,
+            released: false,
+            delta: Vec2::ZERO,
+            remove_after_take: false,
+        }
+    }
+
+    fn touch(id: PointerId, touch_id: u64, pos: Pos2) -> Self {
+        Self {
+            id,
+            kind: PointerKind::Touch,
+            touch_id: Some(touch_id),
+            pos: Some(pos),
+            down: true,
+            pressed: true,
+            released: false,
+            delta: Vec2::ZERO,
+            remove_after_take: false,
+        }
+    }
+
+    fn update_position(&mut self, pos: Pos2) {
+        if let Some(old) = self.pos {
+            self.delta += pos - old;
+        }
+        self.pos = Some(pos);
+    }
+}
+
 /// Accumulates winit events until the next frame.
 #[derive(Debug)]
 pub struct WinitInput {
     scale_factor: f32,
-    pointer: Option<Pos2>,
-    primary_down: bool,
-    primary_pressed: bool,
-    primary_released: bool,
+    pointers: Vec<PointerEntry>,
+    next_pointer_id: u64,
     scroll: Vec2,
-    /// Whether this frame's `scroll` came from a touch drag.
-    scroll_dragging: bool,
     modifiers: Modifiers,
     text: String,
     keys: Vec<Key>,
@@ -187,15 +234,6 @@ pub struct WinitInput {
     ime_preedit_selection: Option<Range<usize>>,
     /// Text committed by the IME since the previous [`Self::take`].
     ime_commit: String,
-    /// The touch currently driving the primary pointer, if any. The GUI has a single pointer,
-    /// so extra fingers are ignored until this one is released.
-    active_touch: Option<u64>,
-    /// Logical position where the active touch started.
-    touch_start: Pos2,
-    /// Logical position of the most recent touch event.
-    touch_last: Pos2,
-    /// Whether the active touch has moved far enough to scroll rather than click.
-    touch_dragged: bool,
     /// Timestamp of the previous [`Self::take`], used to report the frame duration.
     last_frame: web_time::Instant,
 }
@@ -211,22 +249,15 @@ impl WinitInput {
     pub fn new(scale_factor: f32) -> Self {
         Self {
             scale_factor: sanitize_scale(scale_factor),
-            pointer: None,
-            primary_down: false,
-            primary_pressed: false,
-            primary_released: false,
+            pointers: vec![PointerEntry::mouse()],
+            next_pointer_id: 1,
             scroll: Vec2::ZERO,
-            scroll_dragging: false,
             modifiers: Modifiers::default(),
             text: String::new(),
             keys: Vec::new(),
             ime_preedit: String::new(),
             ime_preedit_selection: None,
             ime_commit: String::new(),
-            active_touch: None,
-            touch_start: Pos2::ZERO,
-            touch_last: Pos2::ZERO,
-            touch_dragged: false,
             last_frame: web_time::Instant::now(),
         }
     }
@@ -244,27 +275,29 @@ impl WinitInput {
     pub fn on_window_event(&mut self, event: &WindowEvent) {
         match event {
             WindowEvent::CursorMoved { position, .. } => {
-                self.pointer = Some(pos2(
+                let pos = pos2(
                     position.x as f32 / self.scale_factor,
                     position.y as f32 / self.scale_factor,
-                ));
+                );
+                self.pointers[0].update_position(pos);
             }
             WindowEvent::CursorLeft { .. } => {
-                self.pointer = None;
+                self.pointers[0].pos = None;
             }
             WindowEvent::MouseInput { state, button, .. } if *button == MouseButton::Left => {
+                let mouse = &mut self.pointers[0];
                 match state {
                     ElementState::Pressed => {
-                        if !self.primary_down {
-                            self.primary_pressed = true;
+                        if !mouse.down {
+                            mouse.pressed = true;
                         }
-                        self.primary_down = true;
+                        mouse.down = true;
                     }
                     ElementState::Released => {
-                        if self.primary_down {
-                            self.primary_released = true;
+                        if mouse.down {
+                            mouse.released = true;
                         }
-                        self.primary_down = false;
+                        mouse.down = false;
                     }
                 }
             }
@@ -294,27 +327,32 @@ impl WinitInput {
             WindowEvent::Ime(ime) => self.on_ime(ime),
             WindowEvent::Touch(touch) => self.on_touch(touch),
             WindowEvent::Focused(false) => {
-                self.primary_down = false;
-                self.primary_pressed = false;
-                self.primary_released = false;
-                self.active_touch = None;
+                let mouse = &mut self.pointers[0];
+                mouse.down = false;
+                mouse.pressed = false;
+                mouse.released = false;
+                mouse.delta = Vec2::ZERO;
+                self.pointers.retain(|pointer| pointer.touch_id.is_none());
                 self.ime_preedit.clear();
                 self.ime_preedit_selection = None;
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 self.scale_factor = sanitize_scale(*scale_factor as f32);
-                // The old logical pointer position is no longer meaningful.
-                self.pointer = None;
+                // The old logical pointer positions are no longer meaningful.
+                let mouse = &mut self.pointers[0];
+                mouse.pos = None;
+                mouse.down = false;
+                mouse.pressed = false;
+                mouse.released = false;
+                mouse.delta = Vec2::ZERO;
+                self.pointers.retain(|pointer| pointer.touch_id.is_none());
             }
             _ => {}
         }
     }
 
-    /// Translates a touch into the primary pointer. The first finger becomes the pointer; other
-    /// fingers are ignored until it is released, because [`RawInput`] only has one pointer.
-    ///
-    /// A tap clicks on release, so dragging can scroll without also pressing whatever was under
-    /// the finger when it landed.
+    /// Translates one touch contact into a pointer with its own id. Multiple contacts remain
+    /// independent and can drive different widgets in the same frame.
     fn on_touch(&mut self, touch: &winit::event::Touch) {
         let position = pos2(
             touch.location.x as f32 / self.scale_factor,
@@ -323,68 +361,54 @@ impl WinitInput {
 
         match touch.phase {
             TouchPhase::Started => {
-                if self.active_touch.is_none() && !self.primary_down {
-                    self.active_touch = Some(touch.id);
-                    self.pointer = Some(position);
-                    self.touch_start = position;
-                    self.touch_last = position;
-                    self.touch_dragged = false;
-                    self.primary_down = true;
+                if let Some(pointer) = self
+                    .pointers
+                    .iter_mut()
+                    .find(|pointer| pointer.touch_id == Some(touch.id))
+                {
+                    pointer.update_position(position);
+                    return;
                 }
+                let id = PointerId(self.next_pointer_id);
+                self.next_pointer_id = self.next_pointer_id.wrapping_add(1).max(1);
+                self.pointers
+                    .push(PointerEntry::touch(id, touch.id, position));
             }
             TouchPhase::Moved => {
-                if self.active_touch == Some(touch.id) {
-                    self.pointer = Some(position);
-                    let delta = position - self.touch_last;
-                    self.touch_last = position;
-                    self.touch_scroll(delta);
+                if let Some(pointer) = self
+                    .pointers
+                    .iter_mut()
+                    .find(|pointer| pointer.touch_id == Some(touch.id))
+                {
+                    pointer.update_position(position);
                 }
             }
             TouchPhase::Ended => {
-                if self.active_touch == Some(touch.id) {
-                    self.pointer = Some(position);
-                    let delta = position - self.touch_last;
-                    self.touch_last = position;
-                    self.touch_scroll(delta);
-
-                    self.active_touch = None;
-                    self.primary_down = false;
-                    self.primary_released = true;
-                    if !self.touch_dragged {
-                        self.primary_pressed = true;
-                    }
+                if let Some(pointer) = self
+                    .pointers
+                    .iter_mut()
+                    .find(|pointer| pointer.touch_id == Some(touch.id))
+                {
+                    pointer.update_position(position);
+                    pointer.down = false;
+                    pointer.released = true;
+                    pointer.remove_after_take = true;
                 }
             }
             TouchPhase::Cancelled => {
-                if self.active_touch == Some(touch.id) {
-                    self.active_touch = None;
-                    // A cancelled touch must not look like a click.
-                    self.pointer = None;
-                    self.primary_down = false;
-                    self.primary_pressed = false;
-                    self.primary_released = false;
+                if let Some(pointer) = self
+                    .pointers
+                    .iter_mut()
+                    .find(|pointer| pointer.touch_id == Some(touch.id))
+                {
+                    // A cancelled contact must not look like a press or a completed tap.
+                    pointer.pos = None;
+                    pointer.down = false;
+                    pointer.pressed = false;
+                    pointer.released = true;
+                    pointer.remove_after_take = true;
                 }
             }
-        }
-    }
-
-    /// Converts finger movement into scroll deltas, once the touch has moved beyond [`TOUCH_SLOP`].
-    /// Content follows the finger, so dragging right/up moves the content right/up.
-    fn touch_scroll(&mut self, delta: Pos2) {
-        if !self.touch_dragged {
-            if (self.touch_last - self.touch_start).length() < TOUCH_SLOP {
-                return;
-            }
-            // Start scrolling from the press point so the movement that crossed the slop is
-            // not lost.
-            self.touch_dragged = true;
-            let moved = self.touch_last - self.touch_start;
-            // `scroll` uses wheel axes: positive x scrolls right and positive y scrolls up.
-            self.scroll += vec2(-moved.x, moved.y);
-            self.scroll_dragging = true;
-        } else {
-            self.scroll += vec2(-delta.x, delta.y);
-            self.scroll_dragging = true;
         }
     }
 
@@ -429,19 +453,40 @@ impl WinitInput {
         }
     }
 
-    /// Takes this frame's input. Edges, scroll and text are cleared; pointer, held buttons and
-    /// modifiers are kept.
+    /// Takes this frame's input. Edges, deltas, scroll and text are cleared; pointer positions,
+    /// held state and modifiers are kept.
     pub fn take(&mut self) -> RawInput {
         let now = web_time::Instant::now();
         // Clamp the step so a stalled tab does not make animations jump.
         let dt = (now - self.last_frame).as_secs_f32().clamp(0.0001, 0.1);
         self.last_frame = now;
 
+        let pointers = self
+            .pointers
+            .iter()
+            .filter(|pointer| {
+                pointer.pos.is_some() || pointer.down || pointer.pressed || pointer.released
+            })
+            .map(|pointer| PointerInput {
+                id: pointer.id,
+                kind: pointer.kind,
+                pos: pointer.pos,
+                down: pointer.down,
+                pressed: pointer.pressed,
+                released: pointer.released,
+                delta: pointer.delta,
+            })
+            .collect();
+
+        for pointer in &mut self.pointers {
+            pointer.pressed = false;
+            pointer.released = false;
+            pointer.delta = Vec2::ZERO;
+        }
+        self.pointers.retain(|pointer| !pointer.remove_after_take);
+
         RawInput {
-            pointer: self.pointer,
-            primary_down: self.primary_down,
-            primary_pressed: std::mem::take(&mut self.primary_pressed),
-            primary_released: std::mem::take(&mut self.primary_released),
+            pointers,
             scroll: std::mem::take(&mut self.scroll),
             modifiers: self.modifiers,
             text: std::mem::take(&mut self.text),
@@ -452,7 +497,6 @@ impl WinitInput {
             },
             keys: std::mem::take(&mut self.keys),
             pasted_text: None,
-            scroll_dragging: std::mem::take(&mut self.scroll_dragging),
             dt,
         }
     }
@@ -604,116 +648,174 @@ mod tests {
         })
     }
 
+    fn find_pointer<'a>(frame: &'a RawInput, kind: PointerKind, pos: Pos2) -> &'a PointerInput {
+        frame
+            .pointers
+            .iter()
+            .find(|pointer| pointer.kind == kind && pointer.pos == Some(pos))
+            .expect("pointer not found in frame")
+    }
+
     #[test]
-    fn tap_clicks_the_primary_pointer_on_release() {
+    fn touch_presses_on_start_and_releases_on_end() {
         let mut input = WinitInput::new(1.0);
 
         input.on_window_event(&touch(7, TouchPhase::Started, 10.0, 20.0));
         let frame = input.take();
-        assert_eq!(frame.pointer, Some(pos2(10.0, 20.0)));
-        assert!(frame.primary_down);
-        assert!(!frame.primary_pressed);
-        assert!(!frame.primary_released);
+        assert_eq!(frame.pointers.len(), 1);
+        let pointer = &frame.pointers[0];
+        assert_eq!(pointer.kind, PointerKind::Touch);
+        assert_eq!(pointer.pos, Some(pos2(10.0, 20.0)));
+        assert!(pointer.down);
+        assert!(pointer.pressed);
+        assert!(!pointer.released);
+
+        // The press edge is reported once while the finger remains down.
+        let frame = input.take();
+        let pointer = &frame.pointers[0];
+        assert!(pointer.down);
+        assert!(!pointer.pressed);
+        assert!(!pointer.released);
 
         input.on_window_event(&touch(7, TouchPhase::Ended, 10.0, 20.0));
         let frame = input.take();
-        assert_eq!(frame.pointer, Some(pos2(10.0, 20.0)));
-        assert!(!frame.primary_down);
-        assert!(frame.primary_pressed);
-        assert!(frame.primary_released);
+        let pointer = &frame.pointers[0];
+        assert_eq!(pointer.pos, Some(pos2(10.0, 20.0)));
+        assert!(!pointer.down);
+        assert!(!pointer.pressed);
+        assert!(pointer.released);
         assert_eq!(frame.scroll, Vec2::ZERO);
+
+        // The ended contact is removed after its release frame.
+        let frame = input.take();
+        assert!(frame.pointers.is_empty());
     }
 
     #[test]
-    fn dragging_scrolls_and_does_not_click() {
+    fn dragging_moves_the_touch_pointer_without_wheel_scroll() {
         let mut input = WinitInput::new(1.0);
 
         input.on_window_event(&touch(7, TouchPhase::Started, 100.0, 100.0));
         input.take();
 
-        // Move up by 20 points: the content follows the finger, so the viewport scrolls down.
         input.on_window_event(&touch(7, TouchPhase::Moved, 100.0, 80.0));
         let frame = input.take();
-        assert_eq!(frame.scroll, vec2(0.0, -20.0));
-        assert!(frame.scroll_dragging);
+        assert_eq!(frame.scroll, Vec2::ZERO);
         assert!(frame.dt > 0.0 && frame.dt <= 0.1);
-        assert!(!frame.primary_pressed);
+        let pointer = &frame.pointers[0];
+        assert_eq!(pointer.pos, Some(pos2(100.0, 80.0)));
+        assert_eq!(pointer.delta, vec2(0.0, -20.0));
+        assert!(pointer.down);
+        assert!(!pointer.pressed);
 
         input.on_window_event(&touch(7, TouchPhase::Moved, 100.0, 60.0));
         let frame = input.take();
-        assert_eq!(frame.scroll, vec2(0.0, -20.0));
+        assert_eq!(frame.scroll, Vec2::ZERO);
+        assert_eq!(frame.pointers[0].delta, vec2(0.0, -20.0));
 
         input.on_window_event(&touch(7, TouchPhase::Ended, 100.0, 60.0));
         let frame = input.take();
-        assert!(!frame.primary_down);
-        assert!(!frame.primary_pressed);
-        assert!(frame.primary_released);
+        let pointer = &frame.pointers[0];
+        assert!(!pointer.down);
+        assert!(!pointer.pressed);
+        assert!(pointer.released);
     }
 
     #[test]
-    fn touch_scroll_uses_wheel_axes() {
+    fn touch_coordinates_are_logical_points() {
         let mut input = WinitInput::new(2.0);
         input.on_window_event(&touch(7, TouchPhase::Started, 100.0, 100.0));
         input.take();
 
-        // Logical delta is (+10, +20); scrolling right/up is (+x, -y) in wheel axes.
         input.on_window_event(&touch(7, TouchPhase::Moved, 120.0, 140.0));
         let frame = input.take();
-        assert_eq!(frame.scroll, vec2(-10.0, 20.0));
+        let pointer = &frame.pointers[0];
+        assert_eq!(pointer.pos, Some(pos2(60.0, 70.0)));
+        assert_eq!(pointer.delta, vec2(10.0, 20.0));
     }
 
     #[test]
-    fn small_touch_movement_is_still_a_tap() {
+    fn small_touch_movement_stays_a_pointer_drag() {
         let mut input = WinitInput::new(1.0);
         input.on_window_event(&touch(7, TouchPhase::Started, 10.0, 10.0));
         input.on_window_event(&touch(7, TouchPhase::Moved, 12.0, 12.0));
         let frame = input.take();
         assert_eq!(frame.scroll, Vec2::ZERO);
-        assert!(!frame.primary_pressed);
+        let pointer = &frame.pointers[0];
+        assert_eq!(pointer.pos, Some(pos2(12.0, 12.0)));
+        assert_eq!(pointer.delta, vec2(2.0, 2.0));
+        assert!(pointer.down);
+        assert!(pointer.pressed);
 
         input.on_window_event(&touch(7, TouchPhase::Ended, 12.0, 12.0));
         let frame = input.take();
-        assert_eq!(frame.scroll, Vec2::ZERO);
-        assert!(frame.primary_pressed);
-        assert!(frame.primary_released);
+        let pointer = &frame.pointers[0];
+        assert!(!pointer.down);
+        assert!(!pointer.pressed);
+        assert!(pointer.released);
     }
 
     #[test]
-    fn extra_fingers_are_ignored() {
+    fn multiple_touches_are_independent_pointers() {
         let mut input = WinitInput::new(1.0);
         input.on_window_event(&touch(1, TouchPhase::Started, 10.0, 10.0));
         input.on_window_event(&touch(2, TouchPhase::Started, 90.0, 90.0));
+        let started = input.take();
+        assert_eq!(started.pointers.len(), 2);
         input.on_window_event(&touch(2, TouchPhase::Moved, 80.0, 80.0));
         input.on_window_event(&touch(2, TouchPhase::Ended, 80.0, 80.0));
         let frame = input.take();
-        assert_eq!(frame.pointer, Some(pos2(10.0, 10.0)));
         assert_eq!(frame.scroll, Vec2::ZERO);
-        assert!(frame.primary_down);
-        assert!(!frame.primary_pressed);
-        assert!(!frame.primary_released);
+        assert_eq!(frame.pointers.len(), 2);
+
+        let first = find_pointer(&frame, PointerKind::Touch, pos2(10.0, 10.0));
+        assert!(first.down);
+        assert!(!first.pressed);
+        assert!(!first.released);
+
+        let second = find_pointer(&frame, PointerKind::Touch, pos2(80.0, 80.0));
+        assert_ne!(first.id, second.id);
+        assert!(!second.down);
+        assert!(!second.pressed);
+        assert!(second.released);
+        assert_eq!(second.delta, vec2(-10.0, -10.0));
+
+        // The ended second touch is gone while the first stays down.
+        let frame = input.take();
+        assert_eq!(frame.pointers.len(), 1);
+        assert_eq!(frame.pointers[0].pos, Some(pos2(10.0, 10.0)));
+        assert!(frame.pointers[0].down);
 
         input.on_window_event(&touch(1, TouchPhase::Ended, 10.0, 10.0));
         let frame = input.take();
-        assert!(!frame.primary_down);
-        assert!(frame.primary_pressed);
-        assert!(frame.primary_released);
+        assert_eq!(frame.pointers.len(), 1);
+        assert!(!frame.pointers[0].down);
+        assert!(frame.pointers[0].released);
     }
 
     #[test]
-    fn cancelled_touch_does_not_click() {
+    fn cancelled_touch_does_not_press() {
         let mut input = WinitInput::new(1.0);
         input.on_window_event(&touch(1, TouchPhase::Started, 10.0, 10.0));
         input.on_window_event(&touch(1, TouchPhase::Cancelled, 10.0, 10.0));
         let frame = input.take();
-        assert_eq!(frame.pointer, None);
-        assert!(!frame.primary_down);
-        assert!(!frame.primary_pressed);
-        assert!(!frame.primary_released);
+        assert_eq!(frame.pointers.len(), 1);
+        assert_eq!(frame.pointers[0].pos, None);
+        assert!(!frame.pointers[0].down);
+        assert!(!frame.pointers[0].pressed);
+        assert!(frame.pointers[0].released);
+
+        let frame = input.take();
+        assert!(frame.pointers.is_empty());
     }
 
     #[test]
     fn touch_does_not_disturb_a_held_mouse_button() {
         let mut input = WinitInput::new(1.0);
+        input.on_window_event(&WindowEvent::CursorMoved {
+            device_id: DeviceId::dummy(),
+            position: PhysicalPosition::new(5.0, 5.0),
+        });
         input.on_window_event(&WindowEvent::MouseInput {
             device_id: DeviceId::dummy(),
             state: ElementState::Pressed,
@@ -722,10 +824,48 @@ mod tests {
         input.on_window_event(&touch(1, TouchPhase::Started, 10.0, 10.0));
         input.on_window_event(&touch(1, TouchPhase::Ended, 10.0, 10.0));
         let frame = input.take();
-        assert!(frame.primary_down);
-        assert!(frame.primary_pressed);
-        assert!(!frame.primary_released);
-        assert_eq!(frame.pointer, None);
+        let mouse = find_pointer(&frame, PointerKind::Mouse, pos2(5.0, 5.0));
+        assert!(mouse.down);
+        assert!(mouse.pressed);
+        assert!(!mouse.released);
+        assert_eq!(mouse.id, PointerId::MOUSE);
+        let touch = find_pointer(&frame, PointerKind::Touch, pos2(10.0, 10.0));
+        assert!(touch.released);
+    }
+
+    #[test]
+    fn mouse_drag_reports_delta_and_release_edge() {
+        let mut input = WinitInput::new(2.0);
+        input.on_window_event(&WindowEvent::CursorMoved {
+            device_id: DeviceId::dummy(),
+            position: PhysicalPosition::new(20.0, 40.0),
+        });
+        input.on_window_event(&WindowEvent::MouseInput {
+            device_id: DeviceId::dummy(),
+            state: ElementState::Pressed,
+            button: MouseButton::Left,
+        });
+        let frame = input.take();
+        let mouse = find_pointer(&frame, PointerKind::Mouse, pos2(10.0, 20.0));
+        assert!(mouse.pressed && mouse.down);
+
+        input.on_window_event(&WindowEvent::CursorMoved {
+            device_id: DeviceId::dummy(),
+            position: PhysicalPosition::new(40.0, 60.0),
+        });
+        let frame = input.take();
+        let mouse = find_pointer(&frame, PointerKind::Mouse, pos2(20.0, 30.0));
+        assert_eq!(mouse.delta, vec2(10.0, 10.0));
+        assert!(!mouse.pressed && mouse.down);
+
+        input.on_window_event(&WindowEvent::MouseInput {
+            device_id: DeviceId::dummy(),
+            state: ElementState::Released,
+            button: MouseButton::Left,
+        });
+        let frame = input.take();
+        let mouse = find_pointer(&frame, PointerKind::Mouse, pos2(20.0, 30.0));
+        assert!(!mouse.down && !mouse.pressed && mouse.released);
     }
 
     #[test]

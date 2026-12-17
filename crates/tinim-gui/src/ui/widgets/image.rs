@@ -5,7 +5,7 @@ use tinim_paint::{Color32, Pos2, Rect, Vec2};
 use super::super::Ui;
 use super::super::layout::allocate_space;
 use super::super::response::Response;
-use super::{interaction, is_visible};
+use super::is_visible;
 use crate::texture::TextureHandle;
 
 /// How an image is mapped into its allocated rectangle.
@@ -98,7 +98,7 @@ impl Ui<'_> {
         let allocated = options.size.unwrap_or(source);
         let spacing = self.spacing();
         let rect = allocate_space(&mut self.layout, allocated, spacing);
-        let hit = interaction(self.clip, &self.ctx.input, rect);
+        let hit = self.interact(rect);
 
         if is_visible(&self.ctx.painter, rect)
             && let Some((draw_rect, uv)) = image_geometry(rect, source, options)
