@@ -11,4 +11,6 @@ pub struct Response {
     pub pressed: bool,
     /// The primary button is currently held over this widget.
     pub down: bool,
+    /// The primary button was released over this widget during this frame.
+    pub released: bool,
 }

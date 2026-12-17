@@ -50,8 +50,9 @@ mod texture;
 mod ui;
 
 pub use tinim_paint::{
-    Color32, PaintList, Pos2, Rect, Stroke, TextureAddressMode, TextureDescriptor, TextureFilter,
-    TextureId, TextureOptions, TexturesDelta, Vec2, pos2, vec2,
+    CircleShape, Color32, ImageShape, LineShape, PaintList, Pos2, Rect, RectShape, Shape, Stroke,
+    TextureAddressMode, TextureDescriptor, TextureFilter, TextureId, TextureOptions,
+    TexturesDelta, Vec2, pos2, vec2,
 };
 pub use tinim_paint_text;
 pub use tinim_text;

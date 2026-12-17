@@ -55,6 +55,7 @@ impl Ui<'_> {
             hovered: hit.hovered,
             pressed: hit.pressed,
             down: hit.down,
+            released: hit.released,
         }
     }
 
@@ -104,6 +105,7 @@ impl Ui<'_> {
             hovered: hit.hovered,
             pressed: hit.pressed,
             down: hit.down,
+            released: hit.released,
         }
     }
 

@@ -25,6 +25,7 @@ use tinim_paint::{Pos2, Rect, Shape, Vec2, vec2};
 
 use crate::context::Context;
 use crate::cursor::CursorIcon;
+use crate::input::RawInput;
 use crate::style::{Edges, Style};
 
 use layout::{
@@ -69,6 +70,15 @@ impl<'a> Ui<'a> {
     /// Paint a shape with absolute coordinate.
     pub fn paint_shape(&mut self, shape: Shape) {
         self.ctx.painter.add(shape);
+    }
+
+    /// The input snapshot used by the current frame.
+    ///
+    /// Custom widgets can read the pointer position and button edges here instead of receiving
+    /// a second copy of [`RawInput`] from the application. Hit testing helpers such as
+    /// [`Ui::interact`] already read the same snapshot.
+    pub fn input(&self) -> &RawInput {
+        &self.ctx.input
     }
 
     /// The style used by subsequently built widgets.
@@ -129,12 +139,14 @@ impl<'a> Ui<'a> {
     /// This only reports the pointer state. Interactable regions that want a cursor can call
     /// [`Ui::set_cursor_icon`] while this response is hovered.
     pub fn interact(&self, rect: Rect) -> Response {
-        let hovered = pointer_over(self.clip, &self.ctx.input, rect);
+        let input = &self.ctx.input;
+        let hovered = pointer_over(self.clip, input, rect);
         Response {
             rect,
             hovered,
-            pressed: hovered && self.ctx.input.primary_pressed,
-            down: hovered && self.ctx.input.primary_down,
+            pressed: hovered && input.primary_pressed,
+            down: hovered && input.primary_down,
+            released: hovered && input.primary_released,
         }
     }
 
@@ -384,6 +396,55 @@ mod tests {
     use super::*;
     use crate::ui::test_util::context;
     use crate::{Color32, RawInput, pos2, vec2};
+
+    #[test]
+    fn custom_widget_can_read_input_and_paint_shapes() {
+        let mut context = context();
+        let mut seen_pointer = None;
+        let pointer = pos2(25.0, 35.0);
+        let input = RawInput {
+            pointer: Some(pointer),
+            ..Default::default()
+        };
+        let _ = context.run(vec2(100.0, 100.0), 1.0, input, |ui| {
+            seen_pointer = ui.input().pointer;
+            ui.paint_shape(crate::Shape::Circle(crate::CircleShape::new(
+                pointer,
+                10.0,
+                Color32::WHITE,
+            )));
+        });
+
+        assert_eq!(seen_pointer, Some(pointer));
+    }
+
+    #[test]
+    fn interact_reports_release_edge_only_while_hovered() {
+        let mut context = context();
+        let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(40.0, 20.0));
+        let mut inside = None;
+        let mut outside = None;
+
+        let inside_input = RawInput {
+            pointer: Some(pos2(15.0, 15.0)),
+            primary_released: true,
+            ..Default::default()
+        };
+        let _ = context.run(vec2(200.0, 200.0), 1.0, inside_input, |ui| {
+            inside = Some(ui.interact(rect));
+        });
+        assert!(inside.unwrap().released);
+
+        let outside_input = RawInput {
+            pointer: Some(pos2(150.0, 150.0)),
+            primary_released: true,
+            ..Default::default()
+        };
+        let _ = context.run(vec2(200.0, 200.0), 1.0, outside_input, |ui| {
+            outside = Some(ui.interact(rect));
+        });
+        assert!(!outside.unwrap().released);
+    }
 
     #[test]
     fn with_style_restores_the_previous_style() {

@@ -29,6 +29,7 @@ pub(super) struct Interaction {
     pub hovered: bool,
     pub pressed: bool,
     pub down: bool,
+    pub released: bool,
 }
 
 /// Hit-tests `rect` once and derives the press edges every interactive widget reports.
@@ -38,6 +39,7 @@ pub(super) fn interaction(clip: Rect, input: &RawInput, rect: Rect) -> Interacti
         hovered,
         pressed: hovered && input.primary_pressed,
         down: hovered && input.primary_down,
+        released: hovered && input.primary_released,
     }
 }
 
