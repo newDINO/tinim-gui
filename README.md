@@ -98,7 +98,7 @@ Use `wayland-dlopen` instead of `wayland` to load libwayland at runtime rather t
 at build time:
 
 ```toml
-tinim-winit = { version = "0.1.0-alpha.1", default-features = false, features = ["clipboard", "wayland-dlopen"] }
+tinim-winit = { version = "0.1.0-alpha.2", default-features = false, features = ["clipboard", "wayland-dlopen"] }
 ```
 
 On Linux, enabling `clipboard` without either backend feature compiles but leaves `Clipboard`
