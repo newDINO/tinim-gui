@@ -43,6 +43,7 @@ impl TextureEntry {
             format: TEXTURE_FORMAT,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
 
         // Each texture owns its sampler so images can choose filtering and address modes

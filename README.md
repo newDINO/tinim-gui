@@ -53,7 +53,7 @@ The web demo uses WebGPU when the browser provides it and falls back to WebGL ot
 directly opt in by enabling it on their own `wgpu` dependency:
 
 ```toml
-wgpu = { version = "30", features = ["webgl"] }
+wgpu = { version = "31", features = ["webgl"] }
 ```
 
 ### IME and mobile keyboards

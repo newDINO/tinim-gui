@@ -24,9 +24,9 @@ pub fn gamma_surface_formats(
     let surface_format = formats
         .iter()
         .copied()
-        .find(|format| !format.is_srgb())
+        .find(|format| !format.has_srgb_suffix())
         .or_else(|| formats.first().copied())?;
-    let render_format = if surface_format.is_srgb() {
+    let render_format = if surface_format.has_srgb_suffix() {
         surface_format.remove_srgb_suffix()
     } else {
         surface_format
@@ -96,7 +96,7 @@ impl Renderer {
         // An sRGB target would silently reintroduce linear-light blending and double-encode the
         // fragment output, so catch that in debug builds.
         debug_assert!(
-            !target_format.is_srgb(),
+            !target_format.has_srgb_suffix(),
             "tinim-wgpu blends in gamma space and needs a non-sRGB target; \
              got {target_format:?}. Use remove_srgb_suffix() on sRGB-only surfaces."
         );
