@@ -11,7 +11,7 @@ use super::super::Ui;
 use super::super::layout::{allocate_space, available_size};
 use super::super::pointer::PointerState;
 use crate::cursor::CursorIcon;
-use crate::input::Key;
+use crate::input::{Key, KeyState};
 use crate::platform::ImeOutput;
 
 /// Caller-owned state for [`Ui::text_edit_singleline`](crate::Ui::text_edit_singleline) and
@@ -285,10 +285,13 @@ impl Ui<'_> {
             self.ctx.platform.text_input_focused = true;
             let command = self.ctx.input.command();
             let shift = self.ctx.input.modifiers.shift;
-            let keys = std::mem::take(&mut self.ctx.input.keys);
+            let keys: Vec<_> = self.consume_all_key_events().collect();
 
-            for key in keys {
-                match key {
+            for event in keys {
+                if event.state != KeyState::Pressed {
+                    continue;
+                }
+                match event.key {
                     Key::Backspace => changed |= delete_previous(text, state),
                     Key::Delete => changed |= delete_next(text, state),
                     Key::ArrowLeft => move_left(text, state, shift),
@@ -930,7 +933,7 @@ fn has_trailing_empty_line(text: &str) -> bool {
 mod tests {
     use super::*;
     use crate::ui::test_util::context;
-    use crate::{CursorIcon, ImeInput, Modifiers, RawInput, pos2, vec2};
+    use crate::{CursorIcon, ImeInput, KeyEvent, Modifiers, RawInput, pos2, vec2};
 
     fn press() -> RawInput {
         RawInput {
@@ -945,7 +948,7 @@ mod tests {
 
     fn keys(keys: Vec<Key>, modifiers: Modifiers) -> RawInput {
         RawInput {
-            keys,
+            keys: keys.into_iter().map(KeyEvent::pressed).collect(),
             modifiers,
             ..Default::default()
         }
@@ -1534,7 +1537,7 @@ mod tests {
         let mut changed = false;
 
         let input = RawInput {
-            keys: vec![Key::Character('v')],
+            keys: vec![KeyEvent::pressed(Key::Character('v'))],
             modifiers: Modifiers {
                 ctrl: true,
                 ..Default::default()
@@ -1564,7 +1567,7 @@ mod tests {
         state.anchor = 2;
 
         let input = RawInput {
-            keys: vec![Key::Character('v')],
+            keys: vec![KeyEvent::pressed(Key::Character('v'))],
             modifiers: Modifiers {
                 ctrl: true,
                 ..Default::default()
@@ -1614,7 +1617,7 @@ mod tests {
         let mut state = TextEditState::new();
 
         let input = RawInput {
-            keys: vec![Key::Character('v')],
+            keys: vec![KeyEvent::pressed(Key::Character('v'))],
             modifiers: Modifiers {
                 ctrl: true,
                 ..Default::default()
@@ -1628,6 +1631,38 @@ mod tests {
 
         assert_eq!(text, "hello");
         assert_eq!(frame.platform.copy_text, None);
+    }
+
+    #[test]
+    fn key_releases_do_not_edit_or_submit() {
+        let mut context = context();
+        let mut text = "ab".to_owned();
+        let mut state = TextEditState::new();
+        state.set_focused(true);
+        state.cursor = text.len();
+        state.anchor = text.len();
+
+        let input = RawInput {
+            keys: vec![
+                KeyEvent::released(Key::Backspace),
+                KeyEvent::released(Key::Enter),
+                KeyEvent::released(Key::Escape),
+            ],
+            ..Default::default()
+        };
+        let mut changed = false;
+        let mut submitted = false;
+        let _ = context.run(vec2(200.0, 100.0), 1.0, input, |ui| {
+            let response = ui.text_edit_singleline(&mut text, &mut state);
+            changed = response.changed;
+            submitted = response.submitted;
+        });
+
+        assert_eq!(text, "ab");
+        assert!(!changed);
+        assert!(!submitted);
+        assert!(state.is_focused());
+        assert_eq!(state.cursor(), 2);
     }
 
     fn run_multiline(

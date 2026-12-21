@@ -59,7 +59,9 @@ pub use tinim_text;
 
 pub use context::{Context, FullOutput};
 pub use cursor::CursorIcon;
-pub use input::{ImeInput, Key, Modifiers, PointerId, PointerInput, PointerKind, RawInput};
+pub use input::{
+    ImeInput, Key, KeyEvent, KeyState, Modifiers, PointerId, PointerInput, PointerKind, RawInput,
+};
 pub use platform::{ImeOutput, PlatformOutput};
 pub use style::{
     ButtonStyle, CheckboxStyle, DragValueStyle, Edges, FrameStyle, NumberInputStyle, RadioStyle,

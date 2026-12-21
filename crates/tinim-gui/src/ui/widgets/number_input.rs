@@ -189,7 +189,7 @@ fn parse_number(text: &str) -> Option<f32> {
 mod tests {
     use super::*;
     use crate::ui::test_util::context;
-    use crate::{Key, RawInput, pos2, vec2};
+    use crate::{Key, KeyEvent, RawInput, pos2, vec2};
 
     #[test]
     fn number_input_uses_a_compact_width_independent_of_the_text_editor() {
@@ -383,7 +383,7 @@ mod tests {
 
         // Moving to the end and typing appends to the text that was already being edited.
         let end = RawInput {
-            keys: vec![Key::End],
+            keys: vec![KeyEvent::pressed(Key::End)],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, end, |ui| {
@@ -430,7 +430,7 @@ mod tests {
         assert_eq!(state.text(), "01.5");
 
         let enter = RawInput {
-            keys: vec![Key::Enter],
+            keys: vec![KeyEvent::pressed(Key::Enter)],
             ..Default::default()
         };
         let mut submitted = false;

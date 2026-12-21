@@ -502,7 +502,7 @@ fn decimal_places(text: &str) -> usize {
 mod tests {
     use super::*;
     use crate::ui::test_util::context;
-    use crate::{CursorIcon, Key, RawInput, pos2, vec2};
+    use crate::{CursorIcon, Key, KeyEvent, RawInput, pos2, vec2};
 
     fn options() -> DragValueOptions {
         DragValueOptions::default().with_speed(1.0)
@@ -670,7 +670,7 @@ mod tests {
         assert_eq!(value, 12.5);
 
         let enter = RawInput {
-            keys: vec![Key::Enter],
+            keys: vec![KeyEvent::pressed(Key::Enter)],
             ..Default::default()
         };
         let mut submitted = false;
@@ -724,7 +724,7 @@ mod tests {
         assert_eq!(value, 10.0);
 
         let enter = RawInput {
-            keys: vec![Key::Enter],
+            keys: vec![KeyEvent::pressed(Key::Enter)],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, enter, |ui| {

@@ -3,6 +3,7 @@
 mod image;
 mod joystick;
 mod layout;
+mod navigation;
 mod pane;
 mod placed;
 mod scroll;
@@ -14,6 +15,7 @@ use tinim_gui::{ScrollBars, ScrollState, Ui};
 pub(crate) use image::ImagePage;
 pub(crate) use joystick::JoystickPage;
 pub(crate) use layout::LayoutPage;
+pub(crate) use navigation::NavigationPage;
 pub(crate) use pane::PanePage;
 pub(crate) use placed::PlacedPage;
 pub(crate) use scroll::ScrollPage;

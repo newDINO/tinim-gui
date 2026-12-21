@@ -25,7 +25,7 @@ impl Modifiers {
     }
 }
 
-/// A non-text key press.
+/// A non-text key.
 ///
 /// Printable text is delivered separately through [`RawInput::text`]. Keys are reported here so
 /// widgets such as text editors can handle editing commands.
@@ -44,6 +44,61 @@ pub enum Key {
     End,
     /// A character key, normalized to lowercase, for shortcuts such as Ctrl+A.
     Character(char),
+}
+
+/// Whether a [`KeyEvent`] is a press or a release.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum KeyState {
+    Pressed,
+    Released,
+}
+
+/// One non-text key press or release during a frame.
+///
+/// Events are listed in the order the backend received them. A repeated press while a key is
+/// held has [`KeyEvent::repeat`] set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct KeyEvent {
+    pub key: Key,
+    pub state: KeyState,
+    /// Whether this is an auto-repeat press generated while the key stays held.
+    pub repeat: bool,
+}
+
+impl KeyEvent {
+    /// A key press event.
+    pub const fn pressed(key: Key) -> Self {
+        Self {
+            key,
+            state: KeyState::Pressed,
+            repeat: false,
+        }
+    }
+
+    /// A key release event.
+    pub const fn released(key: Key) -> Self {
+        Self {
+            key,
+            state: KeyState::Released,
+            repeat: false,
+        }
+    }
+
+    /// Sets whether this event is an auto-repeat press.
+    pub const fn with_repeat(mut self, repeat: bool) -> Self {
+        self.repeat = repeat;
+        self
+    }
+
+    /// Whether this is a key press.
+    pub const fn is_pressed(self) -> bool {
+        matches!(self.state, KeyState::Pressed)
+    }
+
+    /// Whether this is a key release.
+    pub const fn is_released(self) -> bool {
+        matches!(self.state, KeyState::Released)
+    }
 }
 
 /// Text produced by an input method editor (IME).
@@ -194,8 +249,12 @@ pub struct RawInput {
     pub text: String,
     /// Text composed or committed by an input method editor during this frame.
     pub ime: ImeInput,
-    /// Non-text key presses during this frame, in event order.
-    pub keys: Vec<Key>,
+    /// Non-text key press and release events during this frame, in event order.
+    ///
+    /// Widgets normally inspect these through [`Ui::key_events`](crate::Ui::key_events) and
+    /// [`Ui::consume_key_events`](crate::Ui::consume_key_events) so earlier widgets can consume
+    /// events before later ones see them.
+    pub keys: Vec<KeyEvent>,
     /// Clipboard text supplied in response to a paste request.
     ///
     /// A backend reads the clipboard when it observes Ctrl/Cmd+V while the previous frame

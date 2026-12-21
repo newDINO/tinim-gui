@@ -14,7 +14,8 @@ use tinim_gui::{
 };
 
 use pages::{
-    ImagePage, JoystickPage, LayoutPage, PanePage, PlacedPage, ScrollPage, StylePage, WidgetsPage,
+    ImagePage, JoystickPage, LayoutPage, NavigationPage, PanePage, PlacedPage, ScrollPage,
+    StylePage, WidgetsPage,
 };
 use theme::Theme;
 pub(crate) use theme::{COOL_TEXT, WARM_TEXT};
@@ -32,6 +33,7 @@ enum DemoPage {
     Style,
     Image,
     Joystick,
+    Navigation,
 }
 
 /// Demo state and the UI built from it.
@@ -51,6 +53,7 @@ pub struct Demo {
     style_page: StylePage,
     image_page: ImagePage,
     joystick_page: JoystickPage,
+    navigation_page: NavigationPage,
 
     max_accum_secs: f64,
     last_accum_time: Instant,
@@ -106,6 +109,7 @@ impl Demo {
             style_page: StylePage::new(),
             image_page,
             joystick_page: JoystickPage::new(),
+            navigation_page: NavigationPage::new(),
 
             max_accum_secs: 0.5,
             last_accum_time: now,
@@ -168,6 +172,7 @@ impl Demo {
                     ui.selectable_value(&mut self.page, DemoPage::Style, "Style");
                     ui.selectable_value(&mut self.page, DemoPage::Image, "Image");
                     ui.selectable_value(&mut self.page, DemoPage::Joystick, "Joystick");
+                    ui.selectable_value(&mut self.page, DemoPage::Navigation, "Navigation");
                 });
             });
             match self.page {
@@ -179,6 +184,7 @@ impl Demo {
                 DemoPage::Style => self.style_page.draw(ui),
                 DemoPage::Image => self.image_page.draw(ui, theme),
                 DemoPage::Joystick => self.joystick_page.draw(ui, theme),
+                DemoPage::Navigation => self.navigation_page.draw(ui, theme),
             }
         });
 

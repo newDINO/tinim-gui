@@ -31,8 +31,8 @@
 use std::ops::Range;
 
 use tinim_gui::{
-    CursorIcon, ImeInput, ImeOutput, Key, Modifiers, PlatformOutput, PointerId, PointerInput,
-    PointerKind, Pos2, RawInput, Rect, Vec2, pos2, vec2,
+    CursorIcon, ImeInput, ImeOutput, Key, KeyEvent, KeyState, Modifiers, PlatformOutput, PointerId,
+    PointerInput, PointerKind, Pos2, RawInput, Rect, Vec2, pos2, vec2,
 };
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
@@ -227,7 +227,7 @@ pub struct WinitInput {
     scroll: Vec2,
     modifiers: Modifiers,
     text: String,
-    keys: Vec<Key>,
+    keys: Vec<KeyEvent>,
     /// Composition string currently shown by the IME, if any.
     ime_preedit: String,
     /// Cursor range within `ime_preedit` reported by the IME.
@@ -320,9 +320,12 @@ impl WinitInput {
                 };
             }
             WindowEvent::KeyboardInput { event, .. } => {
-                if event.state == ElementState::Pressed {
-                    self.on_key_pressed(&event.logical_key, event.text.as_deref(), event.repeat);
-                }
+                self.on_key_event(
+                    &event.logical_key,
+                    event.text.as_deref(),
+                    event.state,
+                    event.repeat,
+                );
             }
             WindowEvent::Ime(ime) => self.on_ime(ime),
             WindowEvent::Touch(touch) => self.on_touch(touch),
@@ -412,19 +415,30 @@ impl WinitInput {
         }
     }
 
-    /// Handles one pressed key. Kept separate from [`Self::on_window_event`] so tests can feed
-    /// logical keys without constructing winit's `KeyEvent`, which has private fields.
-    fn on_key_pressed(
+    /// Handles one key press or release. Kept separate from [`Self::on_window_event`] so tests
+    /// can feed logical keys without constructing winit's `KeyEvent`, which has private fields.
+    fn on_key_event(
         &mut self,
         logical_key: &winit::keyboard::Key,
         text: Option<&str>,
+        state: ElementState,
         repeat: bool,
     ) {
         if let Some(key) = translate_key(logical_key) {
             // Repeats are useful for held Backspace/Delete/arrow keys.
-            self.keys.push(key);
+            self.keys.push(KeyEvent {
+                key,
+                state: match state {
+                    ElementState::Pressed => KeyState::Pressed,
+                    ElementState::Released => KeyState::Released,
+                },
+                repeat,
+            });
         }
-        if !repeat && let Some(text) = text {
+        if state == ElementState::Pressed
+            && !repeat
+            && let Some(text) = text
+        {
             // Enter, Backspace and friends may carry control characters as text.
             self.text.extend(text.chars().filter(|ch| !ch.is_control()));
         }
@@ -871,21 +885,46 @@ mod tests {
     #[test]
     fn named_keys_are_translated_and_text_is_kept() {
         let mut input = WinitInput::new(1.0);
-        input.on_key_pressed(&WinitKey::Named(NamedKey::Backspace), Some("\u{8}"), false);
-        input.on_key_pressed(&WinitKey::Named(NamedKey::ArrowLeft), None, false);
-        input.on_key_pressed(&WinitKey::Named(NamedKey::ArrowUp), None, false);
-        input.on_key_pressed(&WinitKey::Named(NamedKey::ArrowDown), None, false);
-        input.on_key_pressed(&WinitKey::Character("A".into()), Some("A"), false);
+        input.on_key_event(
+            &WinitKey::Named(NamedKey::Backspace),
+            Some("\u{8}"),
+            ElementState::Pressed,
+            false,
+        );
+        input.on_key_event(
+            &WinitKey::Named(NamedKey::ArrowLeft),
+            None,
+            ElementState::Pressed,
+            false,
+        );
+        input.on_key_event(
+            &WinitKey::Named(NamedKey::ArrowUp),
+            None,
+            ElementState::Pressed,
+            false,
+        );
+        input.on_key_event(
+            &WinitKey::Named(NamedKey::ArrowDown),
+            None,
+            ElementState::Pressed,
+            false,
+        );
+        input.on_key_event(
+            &WinitKey::Character("A".into()),
+            Some("A"),
+            ElementState::Pressed,
+            false,
+        );
 
         let frame = input.take();
         assert_eq!(
             frame.keys,
             vec![
-                Key::Backspace,
-                Key::ArrowLeft,
-                Key::ArrowUp,
-                Key::ArrowDown,
-                Key::Character('a')
+                KeyEvent::pressed(Key::Backspace),
+                KeyEvent::pressed(Key::ArrowLeft),
+                KeyEvent::pressed(Key::ArrowUp),
+                KeyEvent::pressed(Key::ArrowDown),
+                KeyEvent::pressed(Key::Character('a')),
             ]
         );
         assert_eq!(frame.text, "A", "control characters are not text");
@@ -894,12 +933,55 @@ mod tests {
     #[test]
     fn key_repeats_are_reported_but_text_is_not_duplicated() {
         let mut input = WinitInput::new(1.0);
-        input.on_key_pressed(&WinitKey::Named(NamedKey::Backspace), None, true);
-        input.on_key_pressed(&WinitKey::Character("a".into()), Some("a"), true);
+        input.on_key_event(
+            &WinitKey::Named(NamedKey::Backspace),
+            None,
+            ElementState::Pressed,
+            true,
+        );
+        input.on_key_event(
+            &WinitKey::Character("a".into()),
+            Some("a"),
+            ElementState::Pressed,
+            true,
+        );
 
         let frame = input.take();
-        assert_eq!(frame.keys, vec![Key::Backspace, Key::Character('a')]);
+        assert_eq!(
+            frame.keys,
+            vec![
+                KeyEvent::pressed(Key::Backspace).with_repeat(true),
+                KeyEvent::pressed(Key::Character('a')).with_repeat(true),
+            ]
+        );
         assert!(frame.text.is_empty());
+    }
+
+    #[test]
+    fn key_releases_are_reported_without_text() {
+        let mut input = WinitInput::new(1.0);
+        input.on_key_event(
+            &WinitKey::Character("a".into()),
+            Some("a"),
+            ElementState::Pressed,
+            false,
+        );
+        input.on_key_event(
+            &WinitKey::Character("a".into()),
+            Some("a"),
+            ElementState::Released,
+            false,
+        );
+
+        let frame = input.take();
+        assert_eq!(
+            frame.keys,
+            vec![
+                KeyEvent::pressed(Key::Character('a')),
+                KeyEvent::released(Key::Character('a')),
+            ]
+        );
+        assert_eq!(frame.text, "a", "releases do not produce text");
     }
 
     #[test]
