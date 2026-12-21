@@ -285,7 +285,8 @@ impl Ui<'_> {
             self.ctx.platform.text_input_focused = true;
             let command = self.ctx.input.command();
             let shift = self.ctx.input.modifiers.shift;
-            let keys: Vec<_> = self.consume_all_key_events().collect();
+            let keys: Vec<_> = self.key_events().collect();
+            self.consume_all_key_events();
 
             for event in keys {
                 if event.state != KeyState::Pressed {

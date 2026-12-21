@@ -23,8 +23,6 @@ pub use widgets::{
     NumberInputResponse, NumberInputState, SliderState, TextEditResponse, TextEditState,
 };
 
-use std::cell::RefCell;
-
 use tinim_paint::{Pos2, Rect, Shape, Vec2, vec2};
 
 use crate::context::Context;
@@ -58,9 +56,9 @@ pub struct Ui<'a> {
     /// Scroll delta not yet consumed by a scrollable.
     scroll_remaining: Vec2,
     /// Pointers already claimed by an interactive widget during this frame.
-    claimed_pointers: RefCell<Vec<PointerId>>,
+    claimed_pointers: Vec<PointerId>,
     /// Indices into `ctx.input.keys` already consumed during this frame.
-    consumed_keys: RefCell<Vec<usize>>,
+    consumed_keys: Vec<usize>,
 }
 
 impl<'a> Ui<'a> {
@@ -76,14 +74,14 @@ impl<'a> Ui<'a> {
             layout: Layout::new(rect, rect.min, FlowConfig::vertical()),
             clip: rect,
             scroll_remaining,
-            claimed_pointers: RefCell::new(Vec::new()),
-            consumed_keys: RefCell::new(Vec::new()),
+            claimed_pointers: Vec::new(),
+            consumed_keys: Vec::new(),
         }
     }
 
     /// Whether `id` has already been claimed by an interactive widget this frame.
     pub(crate) fn pointer_claimed(&self, id: PointerId) -> bool {
-        self.claimed_pointers.borrow().contains(&id)
+        self.claimed_pointers.contains(&id)
     }
 
     /// Iterates over key events not yet consumed by an earlier widget this frame.
@@ -102,51 +100,36 @@ impl<'a> Ui<'a> {
             .keys
             .iter()
             .enumerate()
-            .filter(move |(index, _)| !consumed.borrow().contains(index))
+            .filter(move |(index, _)| !consumed.contains(index))
             .map(|(_, event)| *event)
     }
 
-    /// Iterates over and consumes the remaining key events matching `should_consume`.
+    /// Consumes the remaining key events matching `should_consume`.
     ///
-    /// Each matching event is marked as handled when it is yielded, so later widgets do not see
-    /// it through [`Ui::key_events`] or consume it again. Unmatched events and events not reached
-    /// because the iterator was dropped early stay available. The events are yielded in their
-    /// original order.
-    pub fn consume_key_events<'b>(
-        &'b self,
-        mut should_consume: impl FnMut(&KeyEvent) -> bool + 'b,
-    ) -> impl Iterator<Item = KeyEvent> + 'b {
-        let consumed = &self.consumed_keys;
-        self.ctx
-            .input
-            .keys
-            .iter()
-            .enumerate()
-            .filter_map(move |(index, event)| {
-                if consumed.borrow().contains(&index) {
-                    return None;
-                }
-                if !should_consume(event) {
-                    return None;
-                }
-                consumed.borrow_mut().push(index);
-                Some(*event)
-            })
+    /// Every remaining event is passed to `should_consume` in event order. Matching events are
+    /// marked as handled, so later widgets do not see them through [`Ui::key_events`] or consume
+    /// them again. Unmatched events stay available.
+    pub fn consume_key_events(&mut self, mut should_consume: impl FnMut(&KeyEvent) -> bool) {
+        for (index, event) in self.ctx.input.keys.iter().enumerate() {
+            if self.consumed_keys.contains(&index) || !should_consume(event) {
+                continue;
+            }
+            self.consumed_keys.push(index);
+        }
     }
 
-    /// Iterates over and consumes all remaining key events in event order.
+    /// Consumes all remaining key events.
     ///
-    /// Events are marked as handled as they are yielded. Collect the iterator into a `Vec` when
-    /// the event snapshot is needed while mutating the `Ui`.
-    pub fn consume_all_key_events(&self) -> impl Iterator<Item = KeyEvent> + '_ {
-        self.consume_key_events(|_| true)
+    /// To inspect the events while consuming them, collect them with [`Ui::key_events`] before
+    /// calling this.
+    pub fn consume_all_key_events(&mut self) {
+        self.consume_key_events(|_| true);
     }
 
     /// Claims `id` for the rest of this frame.
-    pub(crate) fn claim_pointer(&self, id: PointerId) {
-        let mut claimed = self.claimed_pointers.borrow_mut();
-        if !claimed.contains(&id) {
-            claimed.push(id);
+    pub(crate) fn claim_pointer(&mut self, id: PointerId) {
+        if !self.claimed_pointers.contains(&id) {
+            self.claimed_pointers.push(id);
         }
     }
 
@@ -237,7 +220,7 @@ impl<'a> Ui<'a> {
     ///
     /// This only reports the pointer state. Interactable regions that want a cursor can call
     /// [`Ui::set_cursor_icon`] while this response is hovered.
-    pub fn interact(&self, rect: Rect) -> Response {
+    pub fn interact(&mut self, rect: Rect) -> Response {
         let mut hovered = false;
         let mut pressed = false;
         let mut down = false;
@@ -290,7 +273,7 @@ impl<'a> Ui<'a> {
     ///
     /// The returned `pos` is the captured pointer's logical position. It is `None` when the
     /// captured pointer has no position (for example after the cursor left the window).
-    pub fn pointer_interact(&self, rect: Rect, state: &mut PointerState) -> PointerResponse {
+    pub fn pointer_interact(&mut self, rect: Rect, state: &mut PointerState) -> PointerResponse {
         let mut response = PointerResponse {
             rect,
             hovered: false,
@@ -979,11 +962,17 @@ mod tests {
         let mut after_all = Vec::new();
 
         let _ = context.run(vec2(200.0, 100.0), 1.0, input, |ui| {
-            first = ui
-                .consume_key_events(|event| event.key == Key::Character('a'))
-                .collect();
+            ui.consume_key_events(|event| {
+                if event.key == Key::Character('a') {
+                    first.push(*event);
+                    true
+                } else {
+                    false
+                }
+            });
             remaining = ui.key_events().collect();
-            rest = ui.consume_all_key_events().collect();
+            rest = ui.key_events().collect();
+            ui.consume_all_key_events();
             after_all = ui.key_events().collect();
         });
 
@@ -1000,25 +989,32 @@ mod tests {
     }
 
     #[test]
-    fn key_event_consumption_is_lazy() {
+    fn consume_key_events_visits_matching_events_eagerly() {
         let mut context = context();
         let input = RawInput {
             keys: vec![
                 KeyEvent::pressed(Key::Character('a')),
-                KeyEvent::pressed(Key::Character('b')),
+                KeyEvent::released(Key::Character('a')),
             ],
             ..Default::default()
         };
-        let mut first = None;
+        let mut pressed = Vec::new();
         let mut remaining = Vec::new();
 
         let _ = context.run(vec2(200.0, 100.0), 1.0, input, |ui| {
-            first = ui.consume_key_events(|_| true).next();
+            ui.consume_key_events(|event| {
+                if event.is_pressed() {
+                    pressed.push(*event);
+                    true
+                } else {
+                    false
+                }
+            });
             remaining = ui.key_events().collect();
         });
 
-        assert_eq!(first, Some(KeyEvent::pressed(Key::Character('a'))));
-        assert_eq!(remaining, vec![KeyEvent::pressed(Key::Character('b'))]);
+        assert_eq!(pressed, vec![KeyEvent::pressed(Key::Character('a'))]);
+        assert_eq!(remaining, vec![KeyEvent::released(Key::Character('a'))]);
     }
 
     #[test]

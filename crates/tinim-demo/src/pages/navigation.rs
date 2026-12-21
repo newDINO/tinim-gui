@@ -40,32 +40,42 @@ impl NavigationPage {
                         "Nested keyboard consumption: press X. The inner panel consumes X first; \
                          the outer page also listens for X but only sees events left over.",
                     );
-                    let consumed = ui
-                        .consume_key_events(|event| {
-                            event.is_pressed() && event.key == Key::Character('x')
-                        })
-                        .count();
-                    self.inner_count = self.inner_count.saturating_add(consumed as u32);
+                    let mut consumed = 0u32;
+                    ui.consume_key_events(|event| {
+                        let matches = event.is_pressed() && event.key == Key::Character('x');
+                        if matches {
+                            consumed += 1;
+                        }
+                        matches
+                    });
+                    self.inner_count = self.inner_count.saturating_add(consumed);
                     ui.label(&format!("Inner panel handled X: {}", self.inner_count));
                 });
 
                 // The outer page handles its keys after building the inner panel, so it only
                 // sees events the inner panel did not consume.
-                let leftover = ui
-                    .consume_key_events(|event| {
-                        event.is_pressed() && event.key == Key::Character('x')
-                    })
-                    .count();
-                self.outer_count = self.outer_count.saturating_add(leftover as u32);
+                let mut leftover = 0u32;
+                ui.consume_key_events(|event| {
+                    let matches = event.is_pressed() && event.key == Key::Character('x');
+                    if matches {
+                        leftover += 1;
+                    }
+                    matches
+                });
+                self.outer_count = self.outer_count.saturating_add(leftover);
                 ui.label(&format!(
                     "Outer page handled X from leftovers: {}",
                     self.outer_count
                 ));
 
-                let escape_pressed = ui
-                    .consume_key_events(|event| event.is_pressed() && event.key == Key::Escape)
-                    .count()
-                    > 0;
+                let mut escape_pressed = false;
+                ui.consume_key_events(|event| {
+                    let matches = event.is_pressed() && event.key == Key::Escape;
+                    if matches {
+                        escape_pressed = true;
+                    }
+                    matches
+                });
                 if escape_pressed || ui.button("Back (Esc)").pressed {
                     go_back = true;
                 }
