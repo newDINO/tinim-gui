@@ -617,21 +617,6 @@ impl<'a> Ui<'a> {
     }
 }
 
-/// Create a scrollable with thread local state.
-#[macro_export]
-macro_rules! scrollable {
-    ($ui:expr, $size:expr, $closure:expr) => {{
-        use core::cell::Cell;
-        thread_local! {
-            static STATE: Cell<$crate::ScrollState> = Cell::new($crate::ScrollState::new());
-        }
-        let mut state = STATE.get();
-        let result = $ui.scrollable($size, &mut state, $closure);
-        STATE.set(state);
-        result
-    }};
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
