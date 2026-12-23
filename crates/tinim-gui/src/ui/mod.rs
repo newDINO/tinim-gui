@@ -87,7 +87,8 @@ impl<'a> Ui<'a> {
     /// Iterates over key events not yet consumed by an earlier widget this frame.
     ///
     /// The events are yielded in event order. This only reads the remaining events; use
-    /// [`Ui::consume_key_events`] or [`Ui::consume_all_key_events`] to mark them as handled.
+    /// [`Ui::consume_key_event`], [`Ui::consume_key_events`] or [`Ui::consume_all_key_events`]
+    /// to mark them as handled.
     /// Widgets are checked in build order, so a container that wants its children to receive key
     /// events first should read and consume its own keys after building them.
     ///
@@ -104,26 +105,68 @@ impl<'a> Ui<'a> {
             .map(|(_, event)| *event)
     }
 
-    /// Consumes the remaining key events matching `should_consume`.
+    /// Consumes the first remaining key event matching `should_consume`.
+    ///
+    /// Remaining events are checked in event order until `should_consume` returns `true`. That
+    /// event is marked as handled, so later widgets do not see it through [`Ui::key_events`] or
+    /// consume it again, and `true` is returned. Unmatched events and later events stay
+    /// available. `should_consume` is not called for events after the matched one.
+    pub fn consume_key_event(&mut self, mut should_consume: impl FnMut(&KeyEvent) -> bool) -> bool {
+        for (index, event) in self.ctx.input.keys.iter().enumerate() {
+            if self.consumed_keys.contains(&index) {
+                continue;
+            }
+            if should_consume(event) {
+                self.consumed_keys.push(index);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Consumes the first remaining key event equal to `event`.
+    ///
+    /// Equality compares the key, state and repeat flag, so an auto-repeat press does not match
+    /// [`KeyEvent::pressed`] for the same key. Returns whether a matching event was consumed.
+    pub fn consume_key_event_exact(&mut self, event: KeyEvent) -> bool {
+        self.consume_key_event(|candidate| *candidate == event)
+    }
+
+    /// Consumes the remaining key events matching `should_consume` and returns how many were
+    /// consumed.
     ///
     /// Every remaining event is passed to `should_consume` in event order. Matching events are
     /// marked as handled, so later widgets do not see them through [`Ui::key_events`] or consume
     /// them again. Unmatched events stay available.
-    pub fn consume_key_events(&mut self, mut should_consume: impl FnMut(&KeyEvent) -> bool) {
+    pub fn consume_key_events(
+        &mut self,
+        mut should_consume: impl FnMut(&KeyEvent) -> bool,
+    ) -> usize {
+        let mut consumed = 0;
         for (index, event) in self.ctx.input.keys.iter().enumerate() {
             if self.consumed_keys.contains(&index) || !should_consume(event) {
                 continue;
             }
             self.consumed_keys.push(index);
+            consumed += 1;
         }
+        consumed
     }
 
-    /// Consumes all remaining key events.
+    /// Consumes all remaining key events equal to `event` and returns how many were consumed.
+    ///
+    /// Equality compares the key, state and repeat flag, so an auto-repeat press does not match
+    /// [`KeyEvent::pressed`] for the same key.
+    pub fn consume_key_events_exact(&mut self, event: KeyEvent) -> usize {
+        self.consume_key_events(|candidate| *candidate == event)
+    }
+
+    /// Consumes all remaining key events and returns how many were consumed.
     ///
     /// To inspect the events while consuming them, collect them with [`Ui::key_events`] before
     /// calling this.
-    pub fn consume_all_key_events(&mut self) {
-        self.consume_key_events(|_| true);
+    pub fn consume_all_key_events(&mut self) -> usize {
+        self.consume_key_events(|_| true)
     }
 
     /// Claims `id` for the rest of this frame.
@@ -960,9 +1003,11 @@ mod tests {
         let mut remaining = Vec::new();
         let mut rest = Vec::new();
         let mut after_all = Vec::new();
+        let mut consumed_count = 0;
+        let mut all_count = 0;
 
         let _ = context.run(vec2(200.0, 100.0), 1.0, input, |ui| {
-            ui.consume_key_events(|event| {
+            consumed_count = ui.consume_key_events(|event| {
                 if event.key == Key::Character('a') {
                     first.push(*event);
                     true
@@ -972,7 +1017,7 @@ mod tests {
             });
             remaining = ui.key_events().collect();
             rest = ui.key_events().collect();
-            ui.consume_all_key_events();
+            all_count = ui.consume_all_key_events();
             after_all = ui.key_events().collect();
         });
 
@@ -983,9 +1028,131 @@ mod tests {
                 KeyEvent::released(Key::Character('a')),
             ]
         );
+        assert_eq!(consumed_count, 2);
         assert_eq!(remaining, vec![KeyEvent::pressed(Key::Enter)]);
         assert_eq!(rest, vec![KeyEvent::pressed(Key::Enter)]);
+        assert_eq!(all_count, 1);
         assert!(after_all.is_empty());
+    }
+
+    #[test]
+    fn consume_key_event_stops_after_first_match() {
+        let mut context = context();
+        let input = RawInput {
+            keys: vec![
+                KeyEvent::pressed(Key::Character('a')),
+                KeyEvent::pressed(Key::Character('a')),
+                KeyEvent::pressed(Key::Enter),
+            ],
+            ..Default::default()
+        };
+        let mut visited = Vec::new();
+        let mut found = false;
+        let mut remaining = Vec::new();
+
+        let _ = context.run(vec2(200.0, 100.0), 1.0, input, |ui| {
+            found = ui.consume_key_event(|event| {
+                visited.push(*event);
+                event.key == Key::Character('a')
+            });
+            remaining = ui.key_events().collect();
+        });
+
+        assert!(found);
+        assert_eq!(visited, vec![KeyEvent::pressed(Key::Character('a'))]);
+        assert_eq!(
+            remaining,
+            vec![
+                KeyEvent::pressed(Key::Character('a')),
+                KeyEvent::pressed(Key::Enter),
+            ]
+        );
+    }
+
+    #[test]
+    fn consume_key_event_returns_false_without_match() {
+        let mut context = context();
+        let input = RawInput {
+            keys: vec![
+                KeyEvent::pressed(Key::Character('a')),
+                KeyEvent::released(Key::Character('a')),
+            ],
+            ..Default::default()
+        };
+        let mut visited = Vec::new();
+        let mut found = true;
+        let mut remaining = Vec::new();
+
+        let _ = context.run(vec2(200.0, 100.0), 1.0, input, |ui| {
+            found = ui.consume_key_event(|event| {
+                visited.push(*event);
+                false
+            });
+            remaining = ui.key_events().collect();
+        });
+
+        assert!(!found);
+        assert_eq!(
+            visited,
+            vec![
+                KeyEvent::pressed(Key::Character('a')),
+                KeyEvent::released(Key::Character('a')),
+            ]
+        );
+        assert_eq!(
+            remaining,
+            vec![
+                KeyEvent::pressed(Key::Character('a')),
+                KeyEvent::released(Key::Character('a')),
+            ]
+        );
+    }
+
+    #[test]
+    fn consume_key_event_exact_compares_state_and_repeat() {
+        let mut context = context();
+        let press = KeyEvent::pressed(Key::Character('a'));
+        let repeat = press.with_repeat(true);
+        let release = KeyEvent::released(Key::Character('a'));
+        let input = RawInput {
+            keys: vec![repeat, press, press, release],
+            ..Default::default()
+        };
+        let mut results = Vec::new();
+        let mut remaining = Vec::new();
+
+        let _ = context.run(vec2(200.0, 100.0), 1.0, input, |ui| {
+            results.push(ui.consume_key_event_exact(press));
+            results.push(ui.consume_key_event_exact(release));
+            results.push(ui.consume_key_event_exact(press));
+            results.push(ui.consume_key_event_exact(press));
+            remaining = ui.key_events().collect();
+        });
+
+        assert_eq!(results, vec![true, true, true, false]);
+        assert_eq!(remaining, vec![repeat]);
+    }
+
+    #[test]
+    fn consume_key_events_exact_consumes_all_equal_events() {
+        let mut context = context();
+        let press = KeyEvent::pressed(Key::Character('a'));
+        let repeat = press.with_repeat(true);
+        let release = KeyEvent::released(Key::Character('a'));
+        let input = RawInput {
+            keys: vec![press, repeat, press, release],
+            ..Default::default()
+        };
+        let mut consumed = 0;
+        let mut remaining = Vec::new();
+
+        let _ = context.run(vec2(200.0, 100.0), 1.0, input, |ui| {
+            consumed = ui.consume_key_events_exact(press);
+            remaining = ui.key_events().collect();
+        });
+
+        assert_eq!(consumed, 2);
+        assert_eq!(remaining, vec![repeat, release]);
     }
 
     #[test]
