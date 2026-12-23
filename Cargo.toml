@@ -13,7 +13,6 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0-alpha.3"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -31,17 +30,6 @@ copypasta = { version = "0.10", default-features = false }
 log = "0.4"
 env_logger = "0.11"
 console_log = "1.1"
-
-# `version` is required alongside `path` so crates can be published. Cargo strips `path` and
-# resolves the dependency from crates.io when packaging. Keep these versions in sync with
-# `workspace.package.version`.
-tinim-paint = { version = "0.1.0-alpha.3", path = "crates/tinim-paint" }
-tinim-text = { version = "0.1.0-alpha.3", path = "crates/tinim-text" }
-tinim-paint-text = { version = "0.1.0-alpha.3", path = "crates/tinim-paint-text" }
-tinim-wgpu = { version = "0.1.0-alpha.3", path = "crates/tinim-wgpu" }
-tinim-gui = { version = "0.1.0-alpha.3", path = "crates/tinim-gui" }
-tinim-winit = { version = "0.1.0-alpha.3", path = "crates/tinim-winit" }
-tinim-demo = { version = "0.1.0-alpha.3", path = "crates/tinim-demo" }
 
 # Versions shared across crates. `pollster` and `winit` are used by the demo crates and
 # `tinim-wgpu`'s examples; `png` is also the optional decoder behind tinim-text's

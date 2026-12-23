@@ -1,16 +1,16 @@
 [package]
 name = "tinim-gui"
 description = "Immediate-mode GUI on top of tinim-paint, tinim-text and tinim-paint-text"
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [dependencies]
-tinim-paint.workspace = true
-tinim-paint-text.workspace = true
-tinim-text.workspace = true
+tinim-paint = { version = "0.1.0", path = "../tinim-paint" }
+tinim-paint-text = { version = "0.1.0", path = "../tinim-paint-text" }
+tinim-text = { version = "0.1.0", path = "../tinim-text" }
 rustc-hash = { workspace = true, optional = true }
 unicode-segmentation = "1"
 

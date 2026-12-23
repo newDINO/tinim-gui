@@ -1,14 +1,14 @@
 [package]
 name = "tinim-wgpu"
 description = "wgpu renderer for tinim-gui paint data"
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [dependencies]
-tinim-paint.workspace = true
+tinim-paint = { version = "0.1.0", path = "../tinim-paint" }
 wgpu.workspace = true
 bytemuck.workspace = true
 rustc-hash = { workspace = true, optional = true }
@@ -21,6 +21,6 @@ rustc-hash = ["dep:rustc-hash"]
 pollster.workspace = true
 png.workspace = true
 winit = { workspace = true, features = ["rwh_06", "x11"] }
-tinim-paint-text = { workspace = true, features = ["system-fonts"] }
-tinim-text = { workspace = true, features = ["system-fonts"] }
+tinim-paint-text = { version = "0.1.0", path = "../tinim-paint-text", features = ["system-fonts"] }
+tinim-text = { version = "0.1.0", path = "../tinim-text", features = ["system-fonts"] }
 font-test-data = "0.10"

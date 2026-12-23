@@ -1,7 +1,7 @@
 [package]
 name = "tinim-demo-native"
 description = "Native winit + wgpu demo for tinim-gui"
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -13,7 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 env_logger.workspace = true
-tinim-demo.workspace = true
+tinim-demo = { path = "../tinim-demo" }
 
 [features]
 # Forward to tinim-demo, which forwards to tinim-winit.

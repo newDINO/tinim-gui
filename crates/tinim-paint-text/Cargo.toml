@@ -1,15 +1,15 @@
 [package]
 name = "tinim-paint-text"
 description = "Glyph atlas and mesh generation for tinim-text on top of tinim-paint"
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [dependencies]
-tinim-paint.workspace = true
-tinim-text = { workspace = true, default-features = false }
+tinim-paint = { version = "0.1.0", path = "../tinim-paint" }
+tinim-text = { version = "0.1.0", path = "../tinim-text", default-features = false }
 rustc-hash = { workspace = true, optional = true }
 
 [features]

@@ -2285,7 +2285,7 @@ dependencies = [
 
 [[package]]
 name = "tinim-demo"
-version = "0.1.0-alpha.3"
+version = "0.1.0"
 dependencies = [
  "log",
  "pollster",
@@ -2302,7 +2302,7 @@ dependencies = [
 
 [[package]]
 name = "tinim-demo-native"
-version = "0.1.0-alpha.3"
+version = "0.1.0"
 dependencies = [
  "env_logger",
  "tinim-demo",
@@ -2310,7 +2310,7 @@ dependencies = [
 
 [[package]]
 name = "tinim-demo-web"
-version = "0.1.0-alpha.3"
+version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
  "console_log",
@@ -2321,7 +2321,7 @@ dependencies = [
 
 [[package]]
 name = "tinim-gui"
-version = "0.1.0-alpha.3"
+version = "0.1.0"
 dependencies = [
  "font-test-data",
  "rustc-hash 2.1.4",
@@ -2333,7 +2333,7 @@ dependencies = [
 
 [[package]]
 name = "tinim-paint"
-version = "0.1.0-alpha.3"
+version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam",
@@ -2341,7 +2341,7 @@ dependencies = [
 
 [[package]]
 name = "tinim-paint-text"
-version = "0.1.0-alpha.3"
+version = "0.1.0"
 dependencies = [
  "criterion",
  "font-test-data",
@@ -2353,7 +2353,7 @@ dependencies = [
 
 [[package]]
 name = "tinim-text"
-version = "0.1.0-alpha.3"
+version = "0.1.0"
 dependencies = [
  "ab_glyph_rasterizer",
  "criterion",
@@ -2371,7 +2371,7 @@ dependencies = [
 
 [[package]]
 name = "tinim-wgpu"
-version = "0.1.0-alpha.3"
+version = "0.1.0"
 dependencies = [
  "bytemuck",
  "font-test-data",
@@ -2387,7 +2387,7 @@ dependencies = [
 
 [[package]]
 name = "tinim-winit"
-version = "0.1.0-alpha.3"
+version = "0.1.0"
 dependencies = [
  "copypasta",
  "js-sys",
