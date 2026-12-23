@@ -19,6 +19,15 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/newDINO/tinim-gui"
 
 [workspace.dependencies]
+tinim-paint = { version = "0.1.0", path = "crates/tinim-paint" }
+tinim-wgpu = { version = "0.1.0", path = "crates/tinim-wgpu" }
+tinim-text = { version = "0.1.0", path = "crates/tinim-text" }
+tinim-paint-text = { version = "0.1.0", path = "crates/tinim-paint-text" }
+tinim-gui = { version = "0.1.0", path = "crates/tinim-gui" }
+tinim-winit = { version = "0.1.0", path = "crates/tinim-winit" }
+
+tinim-demo = { version = "0.1.0", path = "crates/tinim-demo" }
+
 glam = "0.34"
 bytemuck = { version = "1", features = ["derive"] }
 rustc-hash = "2"

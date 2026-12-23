@@ -20,51 +20,6 @@ A tiny immediate-mode GUI.
 `tinim-text` knows nothing about textures, atlases or meshes; `tinim-paint-text` is the only
 crate that turns laid-out glyphs into paint data. All of these facts are load-bearing.
 
-## Versioning and releases
-
-Each crate is versioned independently; there is no shared workspace version. The publishable
-dependency graph is:
-
-| crate | directly depends on |
-|---|---|
-| `tinim-paint` | — |
-| `tinim-text` | — |
-| `tinim-paint-text` | `tinim-paint`, `tinim-text` |
-| `tinim-wgpu` | `tinim-paint` |
-| `tinim-gui` | `tinim-paint`, `tinim-paint-text`, `tinim-text` |
-| `tinim-winit` | `tinim-gui` |
-
-The `tinim-demo*` crates use path dependencies and are not published.
-
-A compatible change (a bug fix or additive API) only requires bumping and publishing the
-changed crate. Dependents keep working because their version requirements accept compatible
-releases. If a dependent starts using the new API, raise its minimum requirement to the new
-version, bump the dependent as well, and publish the dependency first.
-
-A breaking change bumps the changed crate's minor version (`0.1.x` to `0.2.0`). Update the
-version requirement of every direct dependent, bump and publish those dependents too, and
-continue up the graph if their public APIs expose the change:
-
-| changed crate | direct dependents to check |
-|---|---|
-| `tinim-paint` | `tinim-paint-text`, `tinim-wgpu`, `tinim-gui` |
-| `tinim-text` | `tinim-paint-text`, `tinim-gui` |
-| `tinim-paint-text` | `tinim-gui` |
-| `tinim-gui` | `tinim-winit` |
-| `tinim-wgpu` | — (only the unpublished demos) |
-| `tinim-winit` | — (only the unpublished demos) |
-
-Publish bumped crates in dependency order, one package at a time:
-
-```sh
-cargo publish -p tinim-paint
-cargo publish -p tinim-gui
-cargo publish -p tinim-winit
-```
-
-Do not use `cargo publish --workspace` for a partial release: versions that did not change are
-still present on crates.io, so the command stops with an "already uploaded" error.
-
 ## Demos
 
 Run the native demo:
@@ -154,4 +109,46 @@ forwards to `tinim-demo` and then to `tinim-winit`:
 
 ```sh
 cargo run -p tinim-demo-native --features wayland-dlopen
+```
+
+## Versioning and releases
+
+Each crate is versioned independently; there is no shared workspace version. The publishable
+dependency graph is:
+
+| crate | directly depends on |
+|---|---|
+| `tinim-paint` | — |
+| `tinim-text` | — |
+| `tinim-paint-text` | `tinim-paint`, `tinim-text` |
+| `tinim-wgpu` | `tinim-paint` |
+| `tinim-gui` | `tinim-paint`, `tinim-paint-text`, `tinim-text` |
+| `tinim-winit` | `tinim-gui` |
+
+The `tinim-demo*` crates use path dependencies and are not published.
+
+A compatible change (a bug fix or additive API) only requires bumping and publishing the
+changed crate. Dependents keep working because their version requirements accept compatible
+releases. If a dependent starts using the new API, raise its minimum requirement to the new
+version, bump the dependent as well, and publish the dependency first.
+
+A breaking change bumps the changed crate's minor version (`0.1.x` to `0.2.0`). Update the
+version requirement of every direct dependent, bump and publish those dependents too, and
+continue up the graph if their public APIs expose the change:
+
+| changed crate | direct dependents to check |
+|---|---|
+| `tinim-paint` | `tinim-paint-text`, `tinim-wgpu`, `tinim-gui` |
+| `tinim-text` | `tinim-paint-text`, `tinim-gui` |
+| `tinim-paint-text` | `tinim-gui` |
+| `tinim-gui` | `tinim-winit` |
+| `tinim-wgpu` | — (only the unpublished demos) |
+| `tinim-winit` | — (only the unpublished demos) |
+
+Publish bumped crates in dependency order, one package at a time:
+
+```sh
+cargo publish -p tinim-paint
+cargo publish -p tinim-gui
+cargo publish -p tinim-winit
 ```

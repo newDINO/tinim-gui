@@ -9,8 +9,8 @@ publish = false
 
 [dependencies]
 log.workspace = true
-tinim-gui = { path = "../tinim-gui" }
-tinim-wgpu = { path = "../tinim-wgpu" }
+tinim-gui.workspace = true
+tinim-wgpu.workspace = true
 web-time = "1"
 winit.workspace = true
 
@@ -18,12 +18,12 @@ winit.workspace = true
 pollster.workspace = true
 # Native builds load system fonts as fallback so text outside Comic Mono's coverage, such as
 # IME composition strings, can be displayed.
-tinim-gui = { path = "../tinim-gui", features = ["system-fonts"] }
-tinim-winit = { path = "../tinim-winit", features = ["clipboard"] }
+tinim-gui = { workspace = true, features = ["system-fonts"] }
+tinim-winit = { workspace = true, features = ["clipboard"] }
 wgpu.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-tinim-winit = { path = "../tinim-winit", default-features = false, features = [
+tinim-winit = { workspace = true, default-features = false, features = [
     "clipboard",
 ] }
 wasm-bindgen = "0.2"

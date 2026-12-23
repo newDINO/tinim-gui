@@ -8,9 +8,9 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-tinim-paint = { version = "0.1.0", path = "../tinim-paint" }
-tinim-paint-text = { version = "0.1.0", path = "../tinim-paint-text" }
-tinim-text = { version = "0.1.0", path = "../tinim-text" }
+tinim-paint.workspace = true
+tinim-paint-text.workspace = true
+tinim-text.workspace = true
 rustc-hash = { workspace = true, optional = true }
 unicode-segmentation = "1"
 

@@ -13,7 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 env_logger.workspace = true
-tinim-demo = { path = "../tinim-demo" }
+tinim-demo.workspace = true
 
 [features]
 # Forward to tinim-demo, which forwards to tinim-winit.

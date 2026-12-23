@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-tinim-gui = { version = "0.1.0", path = "../tinim-gui" }
+tinim-gui.workspace = true
 web-time = "1"
 winit.workspace = true
 

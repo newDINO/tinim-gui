@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-tinim-paint = { version = "0.1.0", path = "../tinim-paint" }
+tinim-paint.workspace = true
 wgpu.workspace = true
 bytemuck.workspace = true
 rustc-hash = { workspace = true, optional = true }
@@ -21,6 +21,10 @@ rustc-hash = ["dep:rustc-hash"]
 pollster.workspace = true
 png.workspace = true
 winit = { workspace = true, features = ["rwh_06", "x11"] }
-tinim-paint-text = { version = "0.1.0", path = "../tinim-paint-text", features = ["system-fonts"] }
-tinim-text = { version = "0.1.0", path = "../tinim-text", features = ["system-fonts"] }
+tinim-paint-text = { version = "0.1.0", path = "../tinim-paint-text", features = [
+    "system-fonts",
+] }
+tinim-text = { version = "0.1.0", path = "../tinim-text", features = [
+    "system-fonts",
+] }
 font-test-data = "0.10"

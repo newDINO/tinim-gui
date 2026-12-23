@@ -13,7 +13,7 @@ crate-type = ["cdylib"]
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 console_log.workspace = true
 log.workspace = true
-tinim-demo = { path = "../tinim-demo" }
+tinim-demo.workspace = true
 
 console_error_panic_hook = "0.1"
 wasm-bindgen = "0.2"
