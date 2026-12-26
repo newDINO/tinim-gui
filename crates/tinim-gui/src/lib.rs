@@ -51,7 +51,7 @@ pub use style::{
 pub use texture::{ImageData, TextureHandle};
 pub use ui::{
     Align, Align2, DragValueOptions, DragValueResponse, DragValueState, FlowConfig, FlowSize,
-    FrameResponse, ImageFit, ImageOptions, NumberInputResponse, NumberInputState, PaneResponse,
-    PointerResponse, PointerState, Response, ScrollBarAxis, ScrollBars, ScrollResponse,
+    FrameResponse, ImageFit, ImageOptions, NumberInputResponse, NumberInputState, OverlayOptions,
+    PaneResponse, PointerResponse, PointerState, Response, ScrollBarAxis, ScrollBars, ScrollResponse,
     ScrollState, SliderState, TextEditResponse, TextEditState, Ui,
 };

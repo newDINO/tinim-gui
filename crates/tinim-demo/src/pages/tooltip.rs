@@ -1,6 +1,9 @@
-//! Text tooltip showcase.
+//! Text tooltip and generic overlay showcase.
 
-use tinim_gui::{Align, Align2, CursorIcon, FlowConfig, Response, ScrollState, Ui, vec2};
+use tinim_gui::{
+    Align, Align2, CircleShape, Color32, CursorIcon, FlowConfig, Rect, RectShape, Response,
+    ScrollState, Shape, Ui, vec2,
+};
 
 use super::page;
 use crate::Theme;
@@ -41,6 +44,64 @@ impl TooltipPage {
 
             let long = ui.button("Hover for a wrapped tooltip");
             show_tooltip(ui, long, LONG_TOOLTIP);
+
+            let card = ui.button("Hover for a non-text overlay");
+            if card.hovered
+                && let Some(pointer) = ui.input().mouse_pos()
+            {
+                ui.defer_overlay(pointer, vec2(240.0, 140.0), move |ui| {
+                    let rect = Rect::from_min_size(ui.origin(), ui.size());
+                    let frame = theme.panel_frame();
+                    ui.paint_frame(rect, frame);
+                    let content = frame.content_rect(rect);
+                    ui.text_in(
+                        "Non-text overlay",
+                        content,
+                        Align2::LEFT_TOP,
+                        theme.text_color(),
+                    );
+
+                    for (index, color) in [
+                        Color32::from_rgb(232, 93, 93),
+                        Color32::from_rgb(96, 190, 120),
+                        Color32::from_rgb(92, 140, 230),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let swatch = Rect::from_min_size(
+                            content.min + vec2(index as f32 * 36.0, 28.0),
+                            vec2(28.0, 28.0),
+                        );
+                        ui.paint_shape(Shape::Rect(
+                            RectShape::new(swatch, color).with_corner_radius(4),
+                        ));
+                    }
+
+                    let center = content.min + vec2(content.width() - 32.0, 42.0);
+                    ui.paint_shape(Shape::Circle(CircleShape::new(
+                        center,
+                        16.0,
+                        Color32::from_rgb(245, 196, 84),
+                    )));
+                    ui.paint_shape(Shape::Circle(CircleShape::new(
+                        center,
+                        7.0,
+                        Color32::from_rgb(38, 38, 44),
+                    )));
+
+                    let caption = Rect::from_min_size(
+                        content.min + vec2(0.0, 68.0),
+                        vec2(content.width(), (content.height() - 68.0).max(0.0)),
+                    );
+                    ui.text_in(
+                        "Arbitrary Ui shapes and text inside a fixed 240 x 140 box.",
+                        caption,
+                        Align2::LEFT_TOP,
+                        theme.text_color(),
+                    );
+                });
+            }
 
             let panel = ui.frame(theme.panel_frame(), |ui| {
                 ui.label("This framed panel is also a hover target.");

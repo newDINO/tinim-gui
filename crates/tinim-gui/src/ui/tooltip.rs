@@ -4,6 +4,7 @@ use tinim_paint::{Pos2, Rect, Vec2, vec2};
 
 use super::Ui;
 use super::layout::Align2;
+use super::overlay::{non_negative, place_overlay};
 
 impl Ui<'_> {
     /// Queues a text tooltip anchored at `anchor`, usually the mouse position.
@@ -54,7 +55,7 @@ impl Ui<'_> {
             (text_size.x + inset.x).min(available.x),
             (text_size.y + inset.y).min(available.y),
         );
-        let pos = place_tooltip(anchor, frame_size, viewport, offset, margin);
+        let pos = place_overlay(anchor, frame_size, viewport, offset, margin);
         let rect = Rect::from_min_size(pos, frame_size);
         let content = style.frame.content_rect(rect);
         let text_rect = Rect::from_min_size(content.min, vec2(max_text_width, content.height()));
@@ -68,75 +69,11 @@ impl Ui<'_> {
     }
 }
 
-/// Places a tooltip of `size` near `anchor`, flipping to stay inside `viewport` and then clamping
-/// to `margin` away from every edge.
-fn place_tooltip(anchor: Pos2, size: Vec2, viewport: Rect, offset: f32, margin: f32) -> Pos2 {
-    let min = viewport.min + vec2(margin, margin);
-    let max = (viewport.max - vec2(margin, margin) - size).max(min);
-    if !anchor.x.is_finite() || !anchor.y.is_finite() {
-        return min;
-    }
-
-    let mut pos = anchor + vec2(offset, offset);
-    if pos.x + size.x > viewport.max.x - margin {
-        pos.x = anchor.x - offset - size.x;
-    }
-    if pos.y + size.y > viewport.max.y - margin {
-        pos.y = anchor.y - offset - size.y;
-    }
-    Pos2::new(pos.x.clamp(min.x, max.x), pos.y.clamp(min.y, max.y))
-}
-
-fn non_negative(value: f32) -> f32 {
-    if value.is_finite() && value > 0.0 {
-        value
-    } else {
-        0.0
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ui::test_util::context;
     use crate::{RawInput, pos2};
-
-    #[test]
-    fn placement_prefers_the_lower_right_and_flips_at_the_edges() {
-        let viewport = Rect::from_min_size(Pos2::ZERO, vec2(200.0, 100.0));
-        let size = vec2(50.0, 20.0);
-
-        assert_eq!(
-            place_tooltip(pos2(10.0, 20.0), size, viewport, 12.0, 8.0),
-            pos2(22.0, 32.0)
-        );
-        assert_eq!(
-            place_tooltip(pos2(190.0, 90.0), size, viewport, 12.0, 8.0),
-            pos2(128.0, 58.0)
-        );
-        assert_eq!(
-            place_tooltip(pos2(190.0, 20.0), size, viewport, 12.0, 8.0),
-            pos2(128.0, 32.0)
-        );
-        assert_eq!(
-            place_tooltip(pos2(10.0, 90.0), size, viewport, 12.0, 8.0),
-            pos2(22.0, 58.0)
-        );
-    }
-
-    #[test]
-    fn placement_clamps_to_the_margins_when_both_sides_do_not_fit() {
-        let viewport = Rect::from_min_size(Pos2::ZERO, vec2(200.0, 100.0));
-
-        assert_eq!(
-            place_tooltip(pos2(-50.0, -50.0), vec2(80.0, 40.0), viewport, 12.0, 8.0),
-            pos2(8.0, 8.0)
-        );
-        assert_eq!(
-            place_tooltip(pos2(500.0, 500.0), vec2(80.0, 40.0), viewport, 12.0, 8.0),
-            pos2(112.0, 52.0)
-        );
-    }
 
     #[test]
     fn deferred_tooltip_paints_inside_the_viewport() {

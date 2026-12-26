@@ -5,6 +5,7 @@
 
 mod containers;
 mod layout;
+mod overlay;
 mod pointer;
 mod response;
 mod tooltip;
@@ -17,6 +18,7 @@ pub use containers::{
     FrameResponse, PaneResponse, ScrollBarAxis, ScrollBars, ScrollResponse, ScrollState,
 };
 pub use layout::{Align, Align2, FlowConfig, FlowSize};
+pub use overlay::OverlayOptions;
 pub use pointer::{PointerResponse, PointerState};
 pub use response::Response;
 pub use widgets::{
