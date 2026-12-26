@@ -279,6 +279,13 @@ impl RawInput {
         self.pointers.iter().find(|pointer| pointer.id == id)
     }
 
+    /// The mouse pointer's position in logical points, relative to the window's top-left corner.
+    ///
+    /// Returns `None` when the mouse is not present in this frame or has left the window.
+    pub fn mouse_pos(&self) -> Option<Pos2> {
+        self.pointer(PointerId::MOUSE).and_then(|pointer| pointer.pos)
+    }
+
     /// A snapshot with one pointer and no other input.
     pub fn with_pointer(pointer: PointerInput) -> Self {
         Self {
@@ -331,5 +338,20 @@ mod tests {
         assert_ne!(touch.id, PointerId::MOUSE);
         assert_eq!(touch.kind, PointerKind::Touch);
         assert_eq!(touch.delta, vec2(0.0, 0.0));
+    }
+
+    #[test]
+    fn mouse_pos_reads_the_mouse_and_ignores_other_pointers() {
+        assert_eq!(RawInput::default().mouse_pos(), None);
+
+        let input = RawInput::with_pointer(PointerInput::touch(PointerId(1), pos2(3.0, 4.0)));
+        assert_eq!(input.mouse_pos(), None);
+
+        let input = RawInput::with_pointer(PointerInput::mouse(pos2(1.0, 2.0)));
+        assert_eq!(input.mouse_pos(), Some(pos2(1.0, 2.0)));
+
+        let mut hidden = PointerInput::default();
+        hidden.pos = None;
+        assert_eq!(RawInput::with_pointer(hidden).mouse_pos(), None);
     }
 }
