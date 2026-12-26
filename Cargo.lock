@@ -2321,7 +2321,7 @@ dependencies = [
 
 [[package]]
 name = "tinim-gui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "font-test-data",
  "rustc-hash 2.1.4",
@@ -2387,7 +2387,7 @@ dependencies = [
 
 [[package]]
 name = "tinim-winit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "copypasta",
  "js-sys",
