@@ -7,6 +7,7 @@ mod containers;
 mod layout;
 mod pointer;
 mod response;
+mod tooltip;
 mod widgets;
 
 #[cfg(test)]

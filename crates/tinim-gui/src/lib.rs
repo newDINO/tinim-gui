@@ -46,7 +46,7 @@ pub use input::{
 pub use platform::{ImeOutput, PlatformOutput};
 pub use style::{
     ButtonStyle, CheckboxStyle, DragValueStyle, Edges, FrameStyle, NumberInputStyle, RadioStyle,
-    ScrollBarStyle, SeparatorStyle, SliderStyle, Style, TextEditStyle,
+    ScrollBarStyle, SeparatorStyle, SliderStyle, Style, TextEditStyle, TooltipStyle,
 };
 pub use texture::{ImageData, TextureHandle};
 pub use ui::{

@@ -1,7 +1,7 @@
 //! Leaf widgets: labels, separators, buttons, toggles, sliders, number inputs, drag values and
 //! text editing.
 
-use tinim_paint::{Color32, Painter, Pos2, Rect};
+use tinim_paint::{Color32, Painter, Pos2, Rect, Vec2};
 use tinim_paint_text::TextSystem;
 use tinim_text::TextLayout;
 
@@ -29,6 +29,20 @@ pub(super) fn is_visible(painter: &Painter, rect: Rect) -> bool {
 }
 
 impl Ui<'_> {
+    /// Measures the size of text laid out with the current style font.
+    ///
+    /// `max_width` limits wrapping, matching [`Ui::text_in`] when it is `Some(width)`. `None`
+    /// leaves the line unbounded. Wrapping uses the same cached shaped layout as painting, so
+    /// measuring does not paint anything, advance the parent flow or change the clip. The
+    /// returned size is the laid-out text block size before any frame padding or border.
+    pub fn measure_text(&mut self, text: &str, max_width: Option<f32>) -> Vec2 {
+        let font = self.ctx.style().font.clone();
+        self.ctx
+            .text_cache
+            .layout(&self.ctx.text_system, text, &font, max_width)
+            .size()
+    }
+
     /// Draws a non-interactive line of text. Returns the rectangle it occupied.
     ///
     /// To paint text into an explicit rectangle with both-axis alignment, use [`Ui::text_in`].
@@ -135,6 +149,23 @@ mod tests {
 
         assert!(label_rect.is_positive());
         assert_eq!(label_rect.min, pos2(0.0, 0.0));
+    }
+
+    #[test]
+    fn measure_text_matches_label_layout_without_painting() {
+        let mut context = context();
+        let mut measured = Vec2::ZERO;
+        let frame = context.run(vec2(300.0, 200.0), 1.0, RawInput::default(), |ui| {
+            measured = ui.measure_text("hello world", None);
+        });
+        assert!(frame.paint.draws.is_empty());
+        drop(frame);
+
+        let mut label_size = Vec2::ZERO;
+        let _ = context.run(vec2(300.0, 200.0), 1.0, RawInput::default(), |ui| {
+            label_size = ui.label("hello world").size();
+        });
+        assert_eq!(measured, label_size);
     }
 
     #[test]

@@ -8,6 +8,7 @@ mod pane;
 mod placed;
 mod scroll;
 mod style;
+mod tooltip;
 mod widgets;
 
 use tinim_gui::{ScrollBars, ScrollState, Ui};
@@ -20,6 +21,7 @@ pub(crate) use pane::PanePage;
 pub(crate) use placed::PlacedPage;
 pub(crate) use scroll::ScrollPage;
 pub(crate) use style::StylePage;
+pub(crate) use tooltip::TooltipPage;
 pub(crate) use widgets::WidgetsPage;
 
 use crate::Theme;

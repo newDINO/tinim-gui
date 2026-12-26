@@ -15,7 +15,7 @@ use tinim_gui::{
 
 use pages::{
     ImagePage, JoystickPage, LayoutPage, NavigationPage, PanePage, PlacedPage, ScrollPage,
-    StylePage, WidgetsPage,
+    StylePage, TooltipPage, WidgetsPage,
 };
 use theme::Theme;
 pub(crate) use theme::{COOL_TEXT, WARM_TEXT};
@@ -30,6 +30,7 @@ enum DemoPage {
     Layout,
     Pane,
     Scroll,
+    Tooltip,
     Style,
     Image,
     Joystick,
@@ -50,6 +51,7 @@ pub struct Demo {
     placed_page: PlacedPage,
     pane_page: PanePage,
     scroll_page: ScrollPage,
+    tooltip_page: TooltipPage,
     style_page: StylePage,
     image_page: ImagePage,
     joystick_page: JoystickPage,
@@ -106,6 +108,7 @@ impl Demo {
             placed_page: PlacedPage::new(),
             pane_page: PanePage::new(),
             scroll_page: ScrollPage::new(),
+            tooltip_page: TooltipPage::new(),
             style_page: StylePage::new(),
             image_page,
             joystick_page: JoystickPage::new(),
@@ -169,6 +172,7 @@ impl Demo {
                     ui.selectable_value(&mut self.page, DemoPage::Layout, "Layout");
                     ui.selectable_value(&mut self.page, DemoPage::Pane, "Pane");
                     ui.selectable_value(&mut self.page, DemoPage::Scroll, "Scroll");
+                    ui.selectable_value(&mut self.page, DemoPage::Tooltip, "Tooltip");
                     ui.selectable_value(&mut self.page, DemoPage::Style, "Style");
                     ui.selectable_value(&mut self.page, DemoPage::Image, "Image");
                     ui.selectable_value(&mut self.page, DemoPage::Joystick, "Joystick");
@@ -181,6 +185,7 @@ impl Demo {
                 DemoPage::Layout => self.layout_page.draw(ui, theme),
                 DemoPage::Pane => self.pane_page.draw(ui, theme),
                 DemoPage::Scroll => self.scroll_page.draw(ui, theme),
+                DemoPage::Tooltip => self.tooltip_page.draw(ui, theme),
                 DemoPage::Style => self.style_page.draw(ui),
                 DemoPage::Image => self.image_page.draw(ui, theme),
                 DemoPage::Joystick => self.joystick_page.draw(ui, theme),

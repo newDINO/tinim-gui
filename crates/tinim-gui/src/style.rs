@@ -118,6 +118,41 @@ impl FrameStyle {
     }
 }
 
+/// Appearance and placement of a text tooltip queued with [`Ui::defer_tooltip`](crate::Ui::defer_tooltip).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TooltipStyle {
+    /// Background, border and padding of the tooltip box.
+    pub frame: FrameStyle,
+    /// Color of the tooltip text.
+    pub text_color: Color32,
+    /// Maximum width of the outer tooltip box, in logical points.
+    ///
+    /// The effective width is also clamped to the viewport minus the margins. Longer text wraps
+    /// to this width.
+    pub max_width: f32,
+    /// Distance between the anchor point and the tooltip box, in logical points.
+    pub offset: f32,
+    /// Minimum distance between the tooltip box and the viewport edges, in logical points.
+    pub margin: f32,
+}
+
+impl Default for TooltipStyle {
+    fn default() -> Self {
+        Self {
+            frame: FrameStyle {
+                background: Color32::from_rgb(46, 46, 52),
+                border: Stroke::new(1.0, Color32::from_rgb(110, 110, 122)),
+                padding: Edges::symmetric(8.0, 5.0),
+                corner_radius: 4,
+            },
+            text_color: Color32::WHITE,
+            max_width: 320.0,
+            offset: 12.0,
+            margin: 8.0,
+        }
+    }
+}
+
 /// Layout and widget styling.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Style {
@@ -136,6 +171,7 @@ pub struct Style {
     pub drag_value: DragValueStyle,
     pub text_edit: TextEditStyle,
     pub scroll_bar: ScrollBarStyle,
+    pub tooltip: TooltipStyle,
 }
 
 impl Default for Style {
@@ -153,6 +189,7 @@ impl Default for Style {
             drag_value: DragValueStyle::default(),
             text_edit: TextEditStyle::default(),
             scroll_bar: ScrollBarStyle::default(),
+            tooltip: TooltipStyle::default(),
         }
     }
 }
@@ -255,6 +292,16 @@ impl Style {
                 thumb_dragging: Color32::from_rgb(140, 140, 140),
                 min_thumb_length: 24.0,
                 corner_radius: 0,
+            },
+            tooltip: TooltipStyle {
+                frame: FrameStyle {
+                    background: Color32::from_rgb(255, 255, 240),
+                    border: Stroke::new(1.0, Color32::from_rgb(160, 160, 160)),
+                    padding: Edges::symmetric(8.0, 5.0),
+                    corner_radius: 0,
+                },
+                text_color: Color32::BLACK,
+                ..TooltipStyle::default()
             },
         }
     }
@@ -631,6 +678,7 @@ mod tests {
         assert_eq!(style.drag_value.corner_radius, 0);
         assert_eq!(style.text_edit.corner_radius, 0);
         assert_eq!(style.scroll_bar.corner_radius, 0);
+        assert_eq!(style.tooltip.frame.corner_radius, 0);
     }
 
     #[test]
