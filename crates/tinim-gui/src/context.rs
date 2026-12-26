@@ -13,6 +13,8 @@ use crate::text_cache::TextCache;
 use crate::texture::{ImageData, TextureHandle};
 use crate::ui::Ui;
 
+type DeferredBuild = Box<dyn for<'u> FnOnce(&mut Ui<'u>) + 'static>;
+
 /// Owns the text system, painter and text cache.
 ///
 /// Call [`Context::run`] once per frame. The returned [`FullOutput`] borrows the paint list, so it
@@ -29,6 +31,8 @@ pub struct Context {
     /// Textures allocated by [`Context::load_texture`] that have not been emitted yet.
     pending_textures: TexturesDelta,
     next_texture_id: u32,
+    /// Overlay builders queued by [`Ui::defer`](crate::Ui::defer) for the current frame.
+    pub(crate) deferred: Vec<DeferredBuild>,
 }
 
 /// Everything produced by one frame.
@@ -69,6 +73,7 @@ impl Context {
             // Start above the atlas id so handles created by this context do not collide with it
             // or with the renderer's reserved white texture. The allocator skips both anyway.
             next_texture_id: texture_id.0.wrapping_add(1).max(1),
+            deferred: Vec::new(),
         }
     }
 
@@ -163,7 +168,9 @@ impl Context {
 
     /// Builds one frame.
     ///
-    /// The closure runs immediately. `paint` is valid until the next call to `run`.
+    /// The closure runs immediately. Overlay builders queued with [`Ui::defer`] run after it, each
+    /// in a fresh root [`Ui`], and their paint is included in the returned output. `paint` is
+    /// valid until the next call to `run`.
     pub fn run(
         &mut self,
         viewport: Vec2,
@@ -178,6 +185,8 @@ impl Context {
             build(&mut ui);
         }
 
+        self.flush_deferred();
+
         let paint = self.painter.finish();
         let mut textures = self.text_system.take_textures();
         textures.append(std::mem::take(&mut self.pending_textures));
@@ -189,7 +198,26 @@ impl Context {
         }
     }
 
+    /// Runs queued overlay builders after the main build, each with a fresh root [`Ui`].
+    ///
+    /// Callbacks queued by another callback are collected for the next pass so they draw above
+    /// it. The painter's clip is reset before each callback because the fresh `Ui` starts with
+    /// the full viewport as its clip.
+    fn flush_deferred(&mut self) {
+        while !self.deferred.is_empty() {
+            let pending = std::mem::take(&mut self.deferred);
+            for build in pending {
+                self.painter.reset_clip_rect();
+                let mut ui = Ui::new(self);
+                build(&mut ui);
+            }
+        }
+    }
+
     fn begin_frame(&mut self, viewport: Vec2, pixels_per_point: f32, input: RawInput) {
+        // A panicking build or callback can leave queued overlays behind. Drop them so they
+        // cannot run against a later frame's state.
+        self.deferred.clear();
         self.size = sanitize_size(viewport);
         self.pixels_per_point = sanitize_scale(pixels_per_point);
         self.input = input;

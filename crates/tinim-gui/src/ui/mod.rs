@@ -190,6 +190,49 @@ impl<'a> Ui<'a> {
         self.ctx.painter.add(shape);
     }
 
+    /// Queues `build` to run after the main frame build, in a fresh root [`Ui`].
+    ///
+    /// Deferred builders run after the closure passed to [`Context::run`] returns, in the order
+    /// they were queued, so anything they paint appears above the main UI. A builder queued by
+    /// another deferred builder runs in a later pass and therefore above it.
+    ///
+    /// Each builder receives a new `Ui` covering the full viewport with an unmodified layout and
+    /// clip, and the painter's clip is reset before it runs. This makes `build` suitable for
+    /// overlays such as tooltip boxes that must escape the pane or scroll viewport of the widget
+    /// that queued them.
+    ///
+    /// `build` is `'static` because it is stored until the end of the frame. Capture only owned or
+    /// static data; clone small values or allocate the text when queuing. The callback runs after
+    /// the whole main build, so it observes the final state and style of the frame. It should
+    /// only paint: the fresh `Ui` does not inherit pointer claims, consumed key events or remaining
+    /// scroll from the main build or from earlier deferred builders, and state mutations made
+    /// here do not affect widgets that were already built. Check `Response::hovered` when queuing
+    /// and only queue the overlay for the frames in which it should be visible.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use tinim_gui::{Context, RawInput, Rect, TextureId, vec2};
+    /// # let mut context = Context::new(TextureId(1));
+    /// let _frame = context.run(vec2(200.0, 100.0), 1.0, RawInput::default(), |ui| {
+    ///     let response = ui.button("Save");
+    ///     if response.hovered {
+    ///         let anchor = response.rect;
+    ///         ui.defer(move |ui| {
+    ///             ui.text_in(
+    ///                 "保存当前文件",
+    ///                 Rect::from_min_size(anchor.min, vec2(100.0, 20.0)),
+    ///                 tinim_gui::Align2::LEFT_TOP,
+    ///                 ui.style().text_color,
+    ///             );
+    ///         });
+    ///     }
+    /// });
+    /// ```
+    pub fn defer(&mut self, build: impl for<'u> FnOnce(&mut Ui<'u>) + 'static) {
+        self.ctx.deferred.push(Box::new(build));
+    }
+
     /// The input snapshot used by the current frame.
     ///
     /// Custom widgets can read the pointer position and button edges here instead of receiving
@@ -1184,5 +1227,96 @@ mod tests {
 
         assert_eq!(root, vec2(200.0, 100.0));
         assert_eq!(inside, vec2(80.0, 40.0));
+    }
+
+    #[test]
+    fn deferred_builders_run_after_the_build_in_registration_order() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let mut context = context();
+        let red = Color32::from_rgb(200, 0, 0);
+        let blue = Color32::from_rgb(0, 0, 200);
+        let green = Color32::from_rgb(0, 200, 0);
+        let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(20.0, 20.0));
+        let build_finished = Arc::new(AtomicBool::new(false));
+        let build_finished_in_deferred = build_finished.clone();
+
+        let frame = context.run(vec2(100.0, 100.0), 1.0, RawInput::default(), |ui| {
+            ui.paint_shape(Shape::Rect(crate::RectShape::new(rect, red)));
+            ui.defer(move |ui| {
+                assert!(
+                    build_finished_in_deferred.load(Ordering::Relaxed),
+                    "deferred builders run after the main build returns"
+                );
+                ui.paint_shape(Shape::Rect(crate::RectShape::new(rect, blue)));
+                ui.defer(move |ui| {
+                    ui.paint_shape(Shape::Rect(crate::RectShape::new(rect, green)));
+                });
+            });
+            ui.defer(move |ui| {
+                ui.paint_shape(Shape::Rect(crate::RectShape::new(rect, red)));
+            });
+            build_finished.store(true, Ordering::Relaxed);
+        });
+
+        let colors: Vec<_> = frame
+            .paint
+            .vertices
+            .iter()
+            .map(|vertex| vertex.color)
+            .collect();
+        let red = red.to_array();
+        let blue = blue.to_array();
+        let green = green.to_array();
+        let first_blue = colors.iter().position(|c| *c == blue).unwrap();
+        let main_red = colors[..first_blue]
+            .iter()
+            .rposition(|c| *c == red)
+            .unwrap();
+        let last_blue = colors.iter().rposition(|c| *c == blue).unwrap();
+        let deferred_red = colors.iter().rposition(|c| *c == red).unwrap();
+        let first_green = colors.iter().position(|c| *c == green).unwrap();
+        assert!(
+            main_red < first_blue,
+            "deferred overlay paints above the main build"
+        );
+        assert!(
+            last_blue < deferred_red,
+            "the second deferred overlay paints above the first"
+        );
+        assert!(
+            deferred_red < first_green,
+            "a nested deferred overlay paints above the overlay that queued it"
+        );
+    }
+
+    #[test]
+    fn deferred_builders_use_a_fresh_root_ui_and_clip() {
+        let mut context = context();
+        let full = Rect::from_min_size(Pos2::ZERO, vec2(100.0, 100.0));
+        let overlay = Rect::from_min_size(pos2(80.0, 80.0), vec2(10.0, 10.0));
+        let color = Color32::from_rgb(0, 200, 0);
+
+        let frame = context.run(vec2(100.0, 100.0), 1.0, RawInput::default(), |ui| {
+            ui.pane(vec2(40.0, 40.0), vec2(5.0, 5.0), |ui| {
+                assert!(ui.clip != full);
+                ui.defer(move |ui| {
+                    assert_eq!(ui.origin(), Pos2::ZERO);
+                    assert_eq!(ui.size(), vec2(100.0, 100.0));
+                    assert_eq!(ui.clip, full);
+                    ui.paint_shape(Shape::Rect(crate::RectShape::new(overlay, color)));
+                });
+            });
+        });
+
+        assert!(
+            frame
+                .paint
+                .vertices
+                .iter()
+                .any(|vertex| vertex.pos == [80.0, 80.0])
+        );
+        assert_eq!(frame.paint.draws.last().unwrap().clip_rect, full);
     }
 }
