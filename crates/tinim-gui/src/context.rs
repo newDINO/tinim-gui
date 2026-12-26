@@ -33,6 +33,10 @@ pub struct Context {
     next_texture_id: u32,
     /// Overlay builders queued by [`Ui::defer`](crate::Ui::defer) for the current frame.
     pub(crate) deferred: Vec<DeferredBuild>,
+    /// Measured size of the last frame's auto-sized overlay, shared by all call sites.
+    pub(crate) measured_overlay_size: Option<Vec2>,
+    /// Whether an auto-sized overlay has already been queued in the current frame.
+    pub(crate) measured_overlay_queued: bool,
 }
 
 /// Everything produced by one frame.
@@ -74,6 +78,8 @@ impl Context {
             // or with the renderer's reserved white texture. The allocator skips both anyway.
             next_texture_id: texture_id.0.wrapping_add(1).max(1),
             deferred: Vec::new(),
+            measured_overlay_size: None,
+            measured_overlay_queued: false,
         }
     }
 
@@ -186,6 +192,9 @@ impl Context {
         }
 
         self.flush_deferred();
+        if !self.measured_overlay_queued {
+            self.measured_overlay_size = None;
+        }
 
         let paint = self.painter.finish();
         let mut textures = self.text_system.take_textures();
@@ -218,6 +227,7 @@ impl Context {
         // A panicking build or callback can leave queued overlays behind. Drop them so they
         // cannot run against a later frame's state.
         self.deferred.clear();
+        self.measured_overlay_queued = false;
         self.size = sanitize_size(viewport);
         self.pixels_per_point = sanitize_scale(pixels_per_point);
         self.input = input;

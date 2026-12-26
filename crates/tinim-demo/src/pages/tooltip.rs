@@ -26,12 +26,13 @@ impl TooltipPage {
     pub(crate) fn draw(&mut self, ui: &mut Ui, theme: Theme) {
         page(ui, &mut self.scroll, theme, |ui| {
             ui.label(
-                "Hover a control to show a deferred text tooltip anchored at the mouse pointer. \
-                 Tooltip size is measured with measure_text() before placement.",
+                "Hover a control to show a tooltip anchored at the mouse pointer. Fixed text \
+                 tooltips measure their text before placement; auto-sized overlays reuse the \
+                 previous frame's measured size.",
             );
             let measured = ui.measure_text(LONG_TOOLTIP, Some(220.0));
             ui.label(&format!(
-                "measure_text(LONG_TOOLTIP, Some(220.0)): {:.1} x {:.1}",
+                "Wrapped text size at 220 px: {:.1} x {:.1}",
                 measured.x, measured.y
             ));
 
@@ -44,6 +45,66 @@ impl TooltipPage {
 
             let long = ui.button("Hover for a wrapped tooltip");
             show_tooltip(ui, long, LONG_TOOLTIP);
+
+            ui.label(
+                "Auto-sized overlays below use the context's shared size cache: only the first \
+                 hovered button queues an overlay per frame. The first frame uses the maximum \
+                 size; later frames use the last measurement.",
+            );
+            ui.horizontal(|ui| {
+                let small = ui.button("Small overlay");
+                if small.hovered
+                    && let Some(pointer) = ui.input().mouse_pos()
+                {
+                    ui.defer_measured_overlay(
+                        pointer,
+                        vec2(260.0, 160.0),
+                        theme.panel_frame(),
+                        |ui| {
+                            ui.label("A short auto-sized overlay.");
+                        },
+                    );
+                }
+
+                let long = ui.button("Long text");
+                if long.hovered
+                    && let Some(pointer) = ui.input().mouse_pos()
+                {
+                    ui.defer_measured_overlay(
+                        pointer,
+                        vec2(260.0, 160.0),
+                        theme.panel_frame(),
+                        |ui| {
+                            ui.label(LONG_TOOLTIP);
+                        },
+                    );
+                }
+
+                let swatches = ui.button("Shape panel");
+                if swatches.hovered
+                    && let Some(pointer) = ui.input().mouse_pos()
+                {
+                    ui.defer_measured_overlay(
+                        pointer,
+                        vec2(260.0, 160.0),
+                        theme.panel_frame(),
+                        |ui| {
+                            ui.label("Content-sized overlay with shapes:");
+                            ui.horizontal(|ui| {
+                                for color in [
+                                    Color32::from_rgb(232, 93, 93),
+                                    Color32::from_rgb(96, 190, 120),
+                                    Color32::from_rgb(92, 140, 230),
+                                ] {
+                                    let rect = ui.allocate_space(vec2(28.0, 28.0));
+                                    ui.paint_shape(Shape::Rect(RectShape::new(rect, color)));
+                                }
+                            });
+                            ui.label("The frame shrinks to fit this content.");
+                        },
+                    );
+                }
+            });
 
             let card = ui.button("Hover for a non-text overlay");
             if card.hovered

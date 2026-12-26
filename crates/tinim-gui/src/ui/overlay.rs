@@ -1,8 +1,9 @@
-//! Fixed-size deferred overlays placed near an anchor point.
+//! Deferred overlays placed near an anchor point.
 
 use tinim_paint::{Pos2, Rect, Vec2, vec2};
 
 use super::Ui;
+use crate::style::FrameStyle;
 
 /// Placement options for [`Ui::defer_overlay_with`](crate::Ui::defer_overlay_with).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,6 +97,125 @@ impl Ui<'_> {
                 let _ = ui.pane(overlay_size, Vec2::ZERO, |ui| build(ui));
             });
         });
+    }
+
+    /// Queues a measured deferred overlay whose size comes from the previous frame.
+    ///
+    /// This builds on [`Ui::defer_overlay`]'s placement and clipping, but derives the overlay
+    /// size automatically from a content-sized [`Ui::frame`] with `frame` as its outer style.
+    /// `build` populates the frame's content in normal flow (labels, widgets, shapes, etc.); the
+    /// library paints the frame around the measured content, so the closure does not need to
+    /// paint its own outer background.
+    ///
+    /// `max_size` bounds the content layout and is also the placement estimate on the first frame
+    /// (or when no measured overlay was queued in the previous frame). Each deferred build
+    /// measures the actual outer frame size and stores it in the context; the next frame places
+    /// the overlay using that previous size, so it hugs the anchor more closely and flips/clamps
+    /// with its actual footprint. If content grows beyond the previous estimate, it may be clipped
+    /// at the viewport edge for one frame while still staying inside the window; the following
+    /// frame uses the new measurement.
+    ///
+    /// `build` must be `'static` and capture only owned or static data. The fresh deferred `Ui`
+    /// does not inherit pointer claims, consumed key events or remaining scroll, so this is for
+    /// display overlays rather than interactive panels.
+    ///
+    /// # One overlay per frame
+    ///
+    /// The context owns the single size cache, so call sites do not need to create or pass a
+    /// state object for every hoverable region. Only the first call in a frame queues an overlay
+    /// and returns `true`; later calls in the same frame are ignored and return `false`. This also
+    /// means a page or list can queue its hovered item directly without a separate `queued` flag.
+    /// If no measured overlay is queued in a frame, the cached size is dropped, so the next
+    /// appearance starts from `max_size`. Switching directly between two overlays uses the
+    /// previous overlay's size as a one-frame placement estimate before the new measurement is
+    /// written back.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use tinim_gui::{Color32, Context, FrameStyle, RawInput, TextureId, vec2};
+    /// # let mut context = Context::new(TextureId(1));
+    /// let frame = FrameStyle {
+    ///     background: Color32::WHITE,
+    ///     ..FrameStyle::default()
+    /// };
+    /// let _output = context.run(vec2(320.0, 200.0), 1.0, RawInput::default(), |ui| {
+    ///     let first = ui.button("First");
+    ///     if first.hovered
+    ///         && let Some(pointer) = ui.input().mouse_pos()
+    ///     {
+    ///         ui.defer_measured_overlay(
+    ///             pointer,
+    ///             vec2(220.0, 160.0),
+    ///             frame,
+    ///             |ui| {
+    ///                 ui.label("Measured overlay content");
+    ///             },
+    ///         );
+    ///     }
+    /// });
+    /// ```
+    pub fn defer_measured_overlay(
+        &mut self,
+        anchor: Pos2,
+        max_size: Vec2,
+        frame: FrameStyle,
+        build: impl for<'u> FnOnce(&mut Ui<'u>) + 'static,
+    ) -> bool {
+        self.defer_measured_overlay_with(anchor, max_size, frame, OverlayOptions::default(), build)
+    }
+
+    /// Queues a measured deferred overlay with explicit placement options.
+    ///
+    /// See [`Ui::defer_measured_overlay`] for layout, measurement, single-overlay-per-frame and
+    /// lifetime rules.
+    pub fn defer_measured_overlay_with(
+        &mut self,
+        anchor: Pos2,
+        max_size: Vec2,
+        frame: FrameStyle,
+        options: OverlayOptions,
+        build: impl for<'u> FnOnce(&mut Ui<'u>) + 'static,
+    ) -> bool {
+        if self.ctx.measured_overlay_queued {
+            return false;
+        }
+        self.ctx.measured_overlay_queued = true;
+        let previous_size = self.ctx.measured_overlay_size;
+        self.defer(move |ui| {
+            let viewport = Rect::from_min_size(Pos2::ZERO, ui.size());
+            let margin = non_negative(options.margin);
+            let offset = non_negative(options.offset);
+            let available = Vec2::new(
+                (viewport.width() - margin * 2.0).max(0.0),
+                (viewport.height() - margin * 2.0).max(0.0),
+            );
+            let max_size = Vec2::new(
+                non_negative(max_size.x).min(available.x),
+                non_negative(max_size.y).min(available.y),
+            );
+            let estimate = match previous_size {
+                Some(size) => Vec2::new(
+                    non_negative(size.x).min(max_size.x),
+                    non_negative(size.y).min(max_size.y),
+                ),
+                None => max_size,
+            };
+            let pos = place_overlay(anchor, estimate, viewport, offset, margin);
+            let actual = ui.place_at(pos, move |ui| {
+                let (actual, _) = ui.pane(max_size, Vec2::ZERO, move |ui| {
+                    let (_, response) = ui.frame(frame, build);
+                    response.rect.size()
+                });
+                actual
+            });
+            let actual = Vec2::new(
+                non_negative(actual.x).min(max_size.x),
+                non_negative(actual.y).min(max_size.y),
+            );
+            ui.ctx.measured_overlay_size = Some(actual);
+        });
+        true
     }
 }
 
@@ -232,5 +352,143 @@ mod tests {
         assert_eq!(size, vec2(194.0, 94.0));
         assert_eq!(origin, pos2(3.0, 3.0));
         assert!(frame.paint.draws.is_empty());
+    }
+
+    #[test]
+    fn measured_overlay_uses_previous_size_for_placement() {
+        let mut context = context();
+        let frame_style = FrameStyle {
+            background: Color32::WHITE,
+            ..FrameStyle::default()
+        };
+
+        let frame = context.run(vec2(300.0, 200.0), 1.0, RawInput::default(), |ui| {
+            ui.defer_measured_overlay(pos2(200.0, 20.0), vec2(150.0, 100.0), frame_style, |ui| {
+                ui.label("hi");
+            });
+        });
+        let first_x = frame
+            .paint
+            .vertices
+            .iter()
+            .map(|vertex| vertex.pos[0])
+            .fold(f32::INFINITY, f32::min);
+        // Without a measurement the fallback max width flips the overlay to the left.
+        assert_eq!(first_x, 200.0 - 12.0 - 150.0);
+        drop(frame);
+        let first_size = context.measured_overlay_size.unwrap();
+        assert!(first_size.x < 80.0);
+
+        let frame = context.run(vec2(300.0, 200.0), 1.0, RawInput::default(), |ui| {
+            ui.defer_measured_overlay(pos2(200.0, 20.0), vec2(150.0, 100.0), frame_style, |ui| {
+                ui.label("hi");
+            });
+        });
+        let second_x = frame
+            .paint
+            .vertices
+            .iter()
+            .map(|vertex| vertex.pos[0])
+            .fold(f32::INFINITY, f32::min);
+        // With the previous measured size it fits on the right side of the pointer.
+        assert_eq!(second_x, 200.0 + 12.0);
+    }
+
+    #[test]
+    fn measured_overlay_layout_can_grow_beyond_the_previous_size() {
+        let mut context = context();
+        let frame_style = FrameStyle {
+            background: Color32::WHITE,
+            ..FrameStyle::default()
+        };
+
+        let frame = context.run(vec2(300.0, 200.0), 1.0, RawInput::default(), |ui| {
+            ui.defer_measured_overlay(pos2(10.0, 10.0), vec2(200.0, 120.0), frame_style, |ui| {
+                ui.label("hi");
+            });
+        });
+        drop(frame);
+        let small = context.measured_overlay_size.unwrap();
+
+        let frame = context.run(vec2(300.0, 200.0), 1.0, RawInput::default(), |ui| {
+            ui.defer_measured_overlay(pos2(10.0, 10.0), vec2(200.0, 120.0), frame_style, |ui| {
+                ui.label("Much longer content should measure wider than the previous frame.");
+            });
+        });
+        assert!(
+            frame
+                .paint
+                .vertices
+                .iter()
+                .all(|vertex| vertex.pos[0] >= 0.0
+                    && vertex.pos[0] <= 300.0
+                    && vertex.pos[1] >= 0.0
+                    && vertex.pos[1] <= 200.0)
+        );
+        drop(frame);
+        let large = context.measured_overlay_size.unwrap();
+        assert!(large.x > small.x, "small: {small:?}, large: {large:?}");
+        assert!(large.x <= 200.0);
+        assert!(large.y <= 120.0);
+    }
+
+    #[test]
+    fn only_the_first_measured_overlay_in_a_frame_is_queued() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let mut context = context();
+        let frame_style = FrameStyle {
+            background: Color32::WHITE,
+            ..FrameStyle::default()
+        };
+        let second_ran = Arc::new(AtomicBool::new(false));
+        let second_ran_in_closure = second_ran.clone();
+        let mut first_queued = false;
+        let mut second_queued = true;
+
+        let _frame = context.run(vec2(300.0, 200.0), 1.0, RawInput::default(), |ui| {
+            first_queued = ui.defer_measured_overlay(
+                pos2(10.0, 10.0),
+                vec2(200.0, 120.0),
+                frame_style,
+                |ui| {
+                    ui.label("first");
+                },
+            );
+            second_queued = ui.defer_measured_overlay(
+                pos2(10.0, 10.0),
+                vec2(200.0, 120.0),
+                frame_style,
+                move |ui| {
+                    second_ran_in_closure.store(true, Ordering::Relaxed);
+                    ui.label("second");
+                },
+            );
+        });
+
+        assert!(first_queued);
+        assert!(!second_queued);
+        assert!(!second_ran.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn measured_overlay_cache_clears_after_a_frame_without_one() {
+        let mut context = context();
+        let frame_style = FrameStyle {
+            background: Color32::WHITE,
+            ..FrameStyle::default()
+        };
+
+        let frame = context.run(vec2(300.0, 200.0), 1.0, RawInput::default(), |ui| {
+            ui.defer_measured_overlay(pos2(10.0, 10.0), vec2(200.0, 120.0), frame_style, |ui| {
+                ui.label("hi");
+            });
+        });
+        drop(frame);
+        assert!(context.measured_overlay_size.is_some());
+
+        let _ = context.run(vec2(300.0, 200.0), 1.0, RawInput::default(), |_| {});
+        assert_eq!(context.measured_overlay_size, None);
     }
 }
