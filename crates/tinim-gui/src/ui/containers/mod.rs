@@ -957,7 +957,7 @@ mod tests {
 
         let input = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(1.0, 95.0))
+                crate::PointerSnapshot::mouse(pos2(1.0, 95.0))
                     .with_down(true)
                     .with_pressed(true),
             ],

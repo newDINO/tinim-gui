@@ -156,7 +156,7 @@ pub enum PointerKind {
 /// changed between up and down. `down` is the state at the end of the frame. `pos` is `None` when
 /// the pointer has left the window or its position is otherwise unknown.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PointerInput {
+pub struct PointerSnapshot {
     pub id: PointerId,
     pub kind: PointerKind,
     /// Position in logical points, relative to the window's top-left corner.
@@ -171,7 +171,7 @@ pub struct PointerInput {
     pub delta: Vec2,
 }
 
-impl Default for PointerInput {
+impl Default for PointerSnapshot {
     fn default() -> Self {
         Self {
             id: PointerId::MOUSE,
@@ -185,7 +185,7 @@ impl Default for PointerInput {
     }
 }
 
-impl PointerInput {
+impl PointerSnapshot {
     /// A mouse pointer at `pos` with no button held.
     pub fn mouse(pos: Pos2) -> Self {
         Self {
@@ -239,7 +239,7 @@ impl PointerInput {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RawInput {
     /// All active or visible pointers in this frame.
-    pub pointers: Vec<PointerInput>,
+    pub pointers: Vec<PointerSnapshot>,
     /// Wheel scroll delta in logical points. Positive x scrolls right, positive y scrolls up.
     ///
     /// Touch dragging is reported through [`RawInput::pointers`], not through `scroll`.
@@ -275,7 +275,7 @@ impl RawInput {
     }
 
     /// Returns the pointer with `id`, if it is present in this frame.
-    pub fn pointer(&self, id: PointerId) -> Option<&PointerInput> {
+    pub fn pointer(&self, id: PointerId) -> Option<&PointerSnapshot> {
         self.pointers.iter().find(|pointer| pointer.id == id)
     }
 
@@ -287,7 +287,7 @@ impl RawInput {
     }
 
     /// A snapshot with one pointer and no other input.
-    pub fn with_pointer(pointer: PointerInput) -> Self {
+    pub fn with_pointer(pointer: PointerSnapshot) -> Self {
         Self {
             pointers: vec![pointer],
             ..Self::default()
@@ -329,11 +329,11 @@ mod tests {
 
     #[test]
     fn pointer_constructors_set_kind_and_id() {
-        let mouse = PointerInput::mouse(pos2(1.0, 2.0));
+        let mouse = PointerSnapshot::mouse(pos2(1.0, 2.0));
         assert_eq!(mouse.id, PointerId::MOUSE);
         assert_eq!(mouse.kind, PointerKind::Mouse);
 
-        let touch = PointerInput::touch(PointerId(1), pos2(3.0, 4.0));
+        let touch = PointerSnapshot::touch(PointerId(1), pos2(3.0, 4.0));
         assert_eq!(touch.id, PointerId(1));
         assert_ne!(touch.id, PointerId::MOUSE);
         assert_eq!(touch.kind, PointerKind::Touch);
@@ -344,13 +344,13 @@ mod tests {
     fn mouse_pos_reads_the_mouse_and_ignores_other_pointers() {
         assert_eq!(RawInput::default().mouse_pos(), None);
 
-        let input = RawInput::with_pointer(PointerInput::touch(PointerId(1), pos2(3.0, 4.0)));
+        let input = RawInput::with_pointer(PointerSnapshot::touch(PointerId(1), pos2(3.0, 4.0)));
         assert_eq!(input.mouse_pos(), None);
 
-        let input = RawInput::with_pointer(PointerInput::mouse(pos2(1.0, 2.0)));
+        let input = RawInput::with_pointer(PointerSnapshot::mouse(pos2(1.0, 2.0)));
         assert_eq!(input.mouse_pos(), Some(pos2(1.0, 2.0)));
 
-        let mut hidden = PointerInput::default();
+        let mut hidden = PointerSnapshot::default();
         hidden.pos = None;
         assert_eq!(RawInput::with_pointer(hidden).mouse_pos(), None);
     }

@@ -221,7 +221,7 @@ mod tests {
 
         let press = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(rect.min + vec2(1.0, 1.0))
+                crate::PointerSnapshot::mouse(rect.min + vec2(1.0, 1.0))
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -257,7 +257,7 @@ mod tests {
         });
         let press = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(rect.min + vec2(1.0, 1.0))
+                crate::PointerSnapshot::mouse(rect.min + vec2(1.0, 1.0))
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -277,7 +277,7 @@ mod tests {
 
         let outside = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(500.0, 500.0))
+                crate::PointerSnapshot::mouse(pos2(500.0, 500.0))
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -303,7 +303,7 @@ mod tests {
         });
         let press = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(rect.min + vec2(1.0, 1.0))
+                crate::PointerSnapshot::mouse(rect.min + vec2(1.0, 1.0))
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -321,7 +321,7 @@ mod tests {
 
         let outside = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(500.0, 500.0))
+                crate::PointerSnapshot::mouse(pos2(500.0, 500.0))
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -365,7 +365,7 @@ mod tests {
         });
         let press = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(rect.min + vec2(1.0, 1.0))
+                crate::PointerSnapshot::mouse(rect.min + vec2(1.0, 1.0))
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -411,7 +411,7 @@ mod tests {
         });
         let press = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(rect.min + vec2(1.0, 1.0))
+                crate::PointerSnapshot::mouse(rect.min + vec2(1.0, 1.0))
                     .with_down(true)
                     .with_pressed(true),
             ],

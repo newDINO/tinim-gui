@@ -162,7 +162,7 @@ mod tests {
 
         let input = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(rect.center())
+                crate::PointerSnapshot::mouse(rect.center())
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -201,7 +201,7 @@ mod tests {
 
         let input = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(rect.center())
+                crate::PointerSnapshot::mouse(rect.center())
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -226,7 +226,7 @@ mod tests {
         });
 
         let hover = RawInput {
-            pointers: vec![crate::PointerInput::mouse(rect.center())],
+            pointers: vec![crate::PointerSnapshot::mouse(rect.center())],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, hover, |ui| {
@@ -276,7 +276,7 @@ mod tests {
         });
 
         let hover = RawInput {
-            pointers: vec![crate::PointerInput::mouse(rect.center())],
+            pointers: vec![crate::PointerSnapshot::mouse(rect.center())],
             ..Default::default()
         };
         let frame = context.run(vec2(300.0, 100.0), 1.0, hover, |ui| {

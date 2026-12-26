@@ -148,7 +148,7 @@ mod tests {
         let mut context = context();
         let mut checked = false;
         let hover = RawInput {
-            pointers: vec![crate::PointerInput::mouse(pos2(1.0, 1.0))],
+            pointers: vec![crate::PointerSnapshot::mouse(pos2(1.0, 1.0))],
             ..Default::default()
         };
 
@@ -165,7 +165,7 @@ mod tests {
 
         let input = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(1.0, 1.0))
+                crate::PointerSnapshot::mouse(pos2(1.0, 1.0))
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -197,7 +197,7 @@ mod tests {
 
         let input = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(500.0, 500.0))
+                crate::PointerSnapshot::mouse(pos2(500.0, 500.0))
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -238,7 +238,7 @@ mod tests {
 
         let input = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(1.0, 1.0))
+                crate::PointerSnapshot::mouse(pos2(1.0, 1.0))
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -258,7 +258,7 @@ mod tests {
 
         let input = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(1.0, 1.0))
+                crate::PointerSnapshot::mouse(pos2(1.0, 1.0))
                     .with_down(true)
                     .with_pressed(true),
             ],

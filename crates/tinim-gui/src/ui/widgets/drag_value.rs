@@ -522,7 +522,7 @@ mod tests {
         let start = rect.center();
         let press = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(start)
+                crate::PointerSnapshot::mouse(start)
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -533,7 +533,7 @@ mod tests {
         });
 
         let drag = RawInput {
-            pointers: vec![crate::PointerInput::mouse(start + vec2(20.0, 0.0)).with_down(true)],
+            pointers: vec![crate::PointerSnapshot::mouse(start + vec2(20.0, 0.0)).with_down(true)],
             ..Default::default()
         };
         let mut changed = false;
@@ -560,7 +560,7 @@ mod tests {
         let start = rect.center();
         let press = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(start)
+                crate::PointerSnapshot::mouse(start)
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -571,7 +571,7 @@ mod tests {
         });
 
         let drag = RawInput {
-            pointers: vec![crate::PointerInput::mouse(start - vec2(0.0, 20.0)).with_down(true)],
+            pointers: vec![crate::PointerSnapshot::mouse(start - vec2(0.0, 20.0)).with_down(true)],
             modifiers: crate::Modifiers {
                 shift: true,
                 ..Default::default()
@@ -602,7 +602,7 @@ mod tests {
         let start = rect.center();
         let press = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(start)
+                crate::PointerSnapshot::mouse(start)
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -613,7 +613,7 @@ mod tests {
         });
 
         let drag = RawInput {
-            pointers: vec![crate::PointerInput::mouse(start + vec2(100.0, 0.0)).with_down(true)],
+            pointers: vec![crate::PointerSnapshot::mouse(start + vec2(100.0, 0.0)).with_down(true)],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, drag, |ui| {
@@ -637,7 +637,7 @@ mod tests {
         let center = rect.center();
         let press = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(center)
+                crate::PointerSnapshot::mouse(center)
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -648,7 +648,7 @@ mod tests {
         });
 
         let release = RawInput {
-            pointers: vec![crate::PointerInput::mouse(center).with_released(true)],
+            pointers: vec![crate::PointerSnapshot::mouse(center).with_released(true)],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, release, |ui| {
@@ -697,7 +697,7 @@ mod tests {
         let center = rect.center();
         let press = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(center)
+                crate::PointerSnapshot::mouse(center)
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -707,7 +707,7 @@ mod tests {
             ui.drag_value_with(&mut value, &mut state, options.clone());
         });
         let release = RawInput {
-            pointers: vec![crate::PointerInput::mouse(center).with_released(true)],
+            pointers: vec![crate::PointerSnapshot::mouse(center).with_released(true)],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, release, |ui| {
@@ -747,7 +747,7 @@ mod tests {
         let start = rect.center();
         let press = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(start)
+                crate::PointerSnapshot::mouse(start)
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -757,14 +757,14 @@ mod tests {
             ui.drag_value(&mut value, &mut state);
         });
         let drag = RawInput {
-            pointers: vec![crate::PointerInput::mouse(start + vec2(20.0, 0.0)).with_down(true)],
+            pointers: vec![crate::PointerSnapshot::mouse(start + vec2(20.0, 0.0)).with_down(true)],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, drag, |ui| {
             ui.drag_value(&mut value, &mut state);
         });
         let release = RawInput {
-            pointers: vec![crate::PointerInput::mouse(start + vec2(20.0, 0.0)).with_released(true)],
+            pointers: vec![crate::PointerSnapshot::mouse(start + vec2(20.0, 0.0)).with_released(true)],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, release, |ui| {
@@ -786,7 +786,7 @@ mod tests {
         });
 
         let hover = RawInput {
-            pointers: vec![crate::PointerInput::mouse(rect.center())],
+            pointers: vec![crate::PointerSnapshot::mouse(rect.center())],
             ..Default::default()
         };
         let frame = context.run(vec2(300.0, 100.0), 1.0, hover, |ui| {
@@ -846,7 +846,7 @@ mod tests {
         let center = rect.center();
         let press = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(center)
+                crate::PointerSnapshot::mouse(center)
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -856,7 +856,7 @@ mod tests {
             ui.drag_value_with(&mut value, &mut state, options.clone());
         });
         let release = RawInput {
-            pointers: vec![crate::PointerInput::mouse(center).with_released(true)],
+            pointers: vec![crate::PointerSnapshot::mouse(center).with_released(true)],
             ..Default::default()
         };
         let _ = context.run(vec2(300.0, 100.0), 1.0, release, |ui| {
@@ -918,7 +918,7 @@ mod tests {
 
         let press = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(1.0, 1.0))
+                crate::PointerSnapshot::mouse(pos2(1.0, 1.0))
                     .with_down(true)
                     .with_pressed(true),
             ],

@@ -629,7 +629,7 @@ mod tests {
         let mut seen_pointer = None;
         let pointer = pos2(25.0, 35.0);
         let input = RawInput {
-            pointers: vec![crate::PointerInput::mouse(pointer)],
+            pointers: vec![crate::PointerSnapshot::mouse(pointer)],
             ..Default::default()
         };
         let _ = context.run(vec2(100.0, 100.0), 1.0, input, |ui| {
@@ -652,7 +652,7 @@ mod tests {
         let mut outside = None;
 
         let inside_input = RawInput {
-            pointers: vec![crate::PointerInput::mouse(pos2(15.0, 15.0)).with_released(true)],
+            pointers: vec![crate::PointerSnapshot::mouse(pos2(15.0, 15.0)).with_released(true)],
             ..Default::default()
         };
         let _ = context.run(vec2(200.0, 200.0), 1.0, inside_input, |ui| {
@@ -661,7 +661,7 @@ mod tests {
         assert!(inside.unwrap().released);
 
         let outside_input = RawInput {
-            pointers: vec![crate::PointerInput::mouse(pos2(150.0, 150.0)).with_released(true)],
+            pointers: vec![crate::PointerSnapshot::mouse(pos2(150.0, 150.0)).with_released(true)],
             ..Default::default()
         };
         let _ = context.run(vec2(200.0, 200.0), 1.0, outside_input, |ui| {
@@ -801,7 +801,7 @@ mod tests {
 
         let input = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(15.0, 15.0))
+                crate::PointerSnapshot::mouse(pos2(15.0, 15.0))
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -835,7 +835,7 @@ mod tests {
         let mut hovered_at = |pointer| {
             let mut hovered = None;
             let input = RawInput {
-                pointers: vec![crate::PointerInput::mouse(pointer)],
+                pointers: vec![crate::PointerSnapshot::mouse(pointer)],
                 ..Default::default()
             };
             let _ = context.run(vec2(200.0, 200.0), 1.0, input, |ui| {
@@ -856,10 +856,10 @@ mod tests {
         let mut context = context();
         let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(40.0, 40.0));
         let mut state = PointerState::new();
-        let touch = crate::PointerInput::touch(crate::PointerId(1), pos2(15.0, 15.0))
+        let touch = crate::PointerSnapshot::touch(crate::PointerId(1), pos2(15.0, 15.0))
             .with_down(true)
             .with_pressed(true);
-        let other = crate::PointerInput::touch(crate::PointerId(2), pos2(110.0, 110.0))
+        let other = crate::PointerSnapshot::touch(crate::PointerId(2), pos2(110.0, 110.0))
             .with_down(true)
             .with_pressed(true);
         let mut first = None;
@@ -876,7 +876,7 @@ mod tests {
         assert_eq!(first.pointer, Some(touch.id));
 
         // The captured pointer leaves the rect while another pointer presses inside it.
-        let moved = crate::PointerInput {
+        let moved = crate::PointerSnapshot {
             pos: Some(pos2(150.0, 150.0)),
             delta: vec2(135.0, 135.0),
             ..touch
@@ -896,7 +896,7 @@ mod tests {
         assert_eq!(second.pos, Some(pos2(150.0, 150.0)));
         assert_eq!(second.delta, vec2(135.0, 135.0));
 
-        let released = crate::PointerInput {
+        let released = crate::PointerSnapshot {
             pos: Some(pos2(150.0, 150.0)),
             down: false,
             released: true,
@@ -922,7 +922,7 @@ mod tests {
         let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(40.0, 40.0));
         let input = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(20.0, 20.0))
+                crate::PointerSnapshot::mouse(pos2(20.0, 20.0))
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -949,10 +949,10 @@ mod tests {
         let right = Rect::from_min_size(pos2(100.0, 0.0), vec2(50.0, 50.0));
         let mut left_state = PointerState::new();
         let mut right_state = PointerState::new();
-        let touch1 = crate::PointerInput::touch(crate::PointerId(1), pos2(10.0, 10.0))
+        let touch1 = crate::PointerSnapshot::touch(crate::PointerId(1), pos2(10.0, 10.0))
             .with_down(true)
             .with_pressed(true);
-        let touch2 = crate::PointerInput::touch(crate::PointerId(2), pos2(110.0, 10.0))
+        let touch2 = crate::PointerSnapshot::touch(crate::PointerId(2), pos2(110.0, 10.0))
             .with_down(true)
             .with_pressed(true);
         let input = RawInput {

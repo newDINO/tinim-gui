@@ -860,7 +860,7 @@ mod tests {
             ..Default::default()
         };
         let input = RawInput {
-            pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0))],
+            pointers: vec![crate::PointerSnapshot::mouse(pos2(5.0, 5.0))],
             scroll: vec2(10.0, -20.0),
             ..Default::default()
         };
@@ -884,7 +884,7 @@ mod tests {
             ..Default::default()
         };
         let input = RawInput {
-            pointers: vec![crate::PointerInput::mouse(pos2(500.0, 500.0))],
+            pointers: vec![crate::PointerSnapshot::mouse(pos2(500.0, 500.0))],
             scroll: vec2(0.0, -20.0),
             ..Default::default()
         };
@@ -908,7 +908,7 @@ mod tests {
         };
         let mut inside = Rect::NOTHING;
         let input = RawInput {
-            pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0))],
+            pointers: vec![crate::PointerSnapshot::mouse(pos2(5.0, 5.0))],
             scroll: vec2(0.0, -20.0),
             ..Default::default()
         };
@@ -994,7 +994,7 @@ mod tests {
         let mut outer = ScrollState::default();
         let mut inner = ScrollState::default();
         let input = RawInput {
-            pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0))],
+            pointers: vec![crate::PointerSnapshot::mouse(pos2(5.0, 5.0))],
             scroll: vec2(0.0, -20.0),
             ..Default::default()
         };
@@ -1018,7 +1018,7 @@ mod tests {
         let mut outer = ScrollState::default();
         let mut inner = ScrollState::default();
         let input = RawInput {
-            pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0))],
+            pointers: vec![crate::PointerSnapshot::mouse(pos2(5.0, 5.0))],
             scroll: vec2(0.0, -20.0),
             ..Default::default()
         };
@@ -1046,7 +1046,7 @@ mod tests {
             ..Default::default()
         };
         let input = RawInput {
-            pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0))],
+            pointers: vec![crate::PointerSnapshot::mouse(pos2(5.0, 5.0))],
             scroll: vec2(0.0, -20.0),
             ..Default::default()
         };
@@ -1073,7 +1073,7 @@ mod tests {
         let mut inner = ScrollState::default();
         let input = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(5.0, 5.0))
+                crate::PointerSnapshot::mouse(pos2(5.0, 5.0))
                     .with_down(true)
                     .with_pressed(true)
                     .with_delta(vec2(0.0, -20.0)),
@@ -1106,7 +1106,7 @@ mod tests {
         };
         let input = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(5.0, 5.0))
+                crate::PointerSnapshot::mouse(pos2(5.0, 5.0))
                     .with_down(true)
                     .with_pressed(true)
                     .with_delta(vec2(0.0, -20.0)),
@@ -1137,7 +1137,7 @@ mod tests {
         let mut inner = ScrollState::default();
         let input = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(5.0, 5.0))
+                crate::PointerSnapshot::mouse(pos2(5.0, 5.0))
                     .with_down(true)
                     .with_pressed(true)
                     .with_delta(vec2(0.0, -20.0)),
@@ -1170,7 +1170,7 @@ mod tests {
             ..Default::default()
         };
         let input = RawInput {
-            pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0))],
+            pointers: vec![crate::PointerSnapshot::mouse(pos2(5.0, 5.0))],
             scroll: vec2(0.0, -20.0),
             ..Default::default()
         };
@@ -1208,7 +1208,7 @@ mod tests {
             &mut state,
             RawInput {
                 pointers: vec![
-                    crate::PointerInput::mouse(pos2(5.0, 5.0))
+                    crate::PointerSnapshot::mouse(pos2(5.0, 5.0))
                         .with_down(true)
                         .with_pressed(true)
                         .with_delta(vec2(0.0, -20.0)),
@@ -1226,7 +1226,7 @@ mod tests {
             &mut context,
             &mut state,
             RawInput {
-                pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0)).with_released(true)],
+                pointers: vec![crate::PointerSnapshot::mouse(pos2(5.0, 5.0)).with_released(true)],
                 dt: 1.0 / 60.0,
                 ..Default::default()
             },
@@ -1261,7 +1261,7 @@ mod tests {
             &mut state,
             RawInput {
                 pointers: vec![
-                    crate::PointerInput::mouse(pos2(5.0, 5.0))
+                    crate::PointerSnapshot::mouse(pos2(5.0, 5.0))
                         .with_down(true)
                         .with_pressed(true)
                         .with_delta(vec2(0.0, -20.0)),
@@ -1277,7 +1277,7 @@ mod tests {
             &mut context,
             &mut state,
             RawInput {
-                pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0)).with_down(true)],
+                pointers: vec![crate::PointerSnapshot::mouse(pos2(5.0, 5.0)).with_down(true)],
                 dt: 1.0 / 60.0,
                 ..Default::default()
             },
@@ -1288,7 +1288,7 @@ mod tests {
             &mut context,
             &mut state,
             RawInput {
-                pointers: vec![crate::PointerInput::mouse(pos2(5.0, 5.0)).with_released(true)],
+                pointers: vec![crate::PointerSnapshot::mouse(pos2(5.0, 5.0)).with_released(true)],
                 dt: 1.0 / 60.0,
                 ..Default::default()
             },
@@ -1317,7 +1317,7 @@ mod tests {
             &mut state,
             RawInput {
                 pointers: vec![
-                    crate::PointerInput::mouse(pos2(5.0, 5.0))
+                    crate::PointerSnapshot::mouse(pos2(5.0, 5.0))
                         .with_down(true)
                         .with_pressed(true)
                         .with_delta(vec2(0.0, -20.0)),
@@ -1334,7 +1334,7 @@ mod tests {
             &mut state,
             RawInput {
                 pointers: vec![
-                    crate::PointerInput::mouse(pos2(300.0, 300.0))
+                    crate::PointerSnapshot::mouse(pos2(300.0, 300.0))
                         .with_down(true)
                         .with_delta(vec2(0.0, -10.0)),
                 ],
@@ -1349,7 +1349,7 @@ mod tests {
             &mut context,
             &mut state,
             RawInput {
-                pointers: vec![crate::PointerInput::mouse(pos2(300.0, 300.0)).with_released(true)],
+                pointers: vec![crate::PointerSnapshot::mouse(pos2(300.0, 300.0)).with_released(true)],
                 dt: 1.0 / 60.0,
                 ..Default::default()
             },
@@ -1363,7 +1363,7 @@ mod tests {
         let mut state = ScrollState::default();
         let mut child_state = crate::PointerState::new();
         let child_rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(40.0, 40.0));
-        let touch1 = crate::PointerInput::touch(crate::PointerId(1), pos2(20.0, 20.0))
+        let touch1 = crate::PointerSnapshot::touch(crate::PointerId(1), pos2(20.0, 20.0))
             .with_down(true)
             .with_pressed(true)
             .with_delta(vec2(0.0, -30.0));
@@ -1383,11 +1383,11 @@ mod tests {
         assert_eq!(state.offset, Vec2::ZERO, "the captured child owns the drag");
 
         // A second finger pressing outside the child starts scrolling independently.
-        let moved_child = crate::PointerInput {
+        let moved_child = crate::PointerSnapshot {
             pos: Some(pos2(90.0, 90.0)),
             ..touch1
         };
-        let touch2 = crate::PointerInput::touch(crate::PointerId(2), pos2(80.0, 80.0))
+        let touch2 = crate::PointerSnapshot::touch(crate::PointerId(2), pos2(80.0, 80.0))
             .with_down(true)
             .with_pressed(true)
             .with_delta(vec2(0.0, -20.0));
@@ -1565,7 +1565,7 @@ mod tests {
             vec2(80.0, 400.0),
             RawInput {
                 pointers: vec![
-                    crate::PointerInput::mouse(pos2(x, bar.margin + thumb_len / 2.0))
+                    crate::PointerSnapshot::mouse(pos2(x, bar.margin + thumb_len / 2.0))
                         .with_down(true)
                         .with_pressed(true),
                 ],
@@ -1582,7 +1582,7 @@ mod tests {
             vec2(80.0, 400.0),
             RawInput {
                 pointers: vec![
-                    crate::PointerInput::mouse(pos2(x, 100.0 - bar.margin)).with_down(true),
+                    crate::PointerSnapshot::mouse(pos2(x, 100.0 - bar.margin)).with_down(true),
                 ],
                 ..Default::default()
             },
@@ -1620,7 +1620,7 @@ mod tests {
             vec2(400.0, 80.0),
             RawInput {
                 pointers: vec![
-                    crate::PointerInput::mouse(pos2(bar.margin + thumb_len / 2.0, y))
+                    crate::PointerSnapshot::mouse(pos2(bar.margin + thumb_len / 2.0, y))
                         .with_down(true)
                         .with_pressed(true),
                 ],
@@ -1636,7 +1636,7 @@ mod tests {
             vec2(400.0, 80.0),
             RawInput {
                 pointers: vec![
-                    crate::PointerInput::mouse(pos2(100.0 - bar.margin, y)).with_down(true),
+                    crate::PointerSnapshot::mouse(pos2(100.0 - bar.margin, y)).with_down(true),
                 ],
                 ..Default::default()
             },

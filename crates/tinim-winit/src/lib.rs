@@ -32,7 +32,7 @@ use std::ops::Range;
 
 use tinim_gui::{
     CursorIcon, ImeInput, ImeOutput, Key, KeyEvent, KeyState, Modifiers, PlatformOutput, PointerId,
-    PointerInput, PointerKind, Pos2, RawInput, Rect, Vec2, pos2, vec2,
+    PointerSnapshot, PointerKind, Pos2, RawInput, Rect, Vec2, pos2, vec2,
 };
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
@@ -481,7 +481,7 @@ impl WinitInput {
             .filter(|pointer| {
                 pointer.pos.is_some() || pointer.down || pointer.pressed || pointer.released
             })
-            .map(|pointer| PointerInput {
+            .map(|pointer| PointerSnapshot {
                 id: pointer.id,
                 kind: pointer.kind,
                 pos: pointer.pos,
@@ -662,7 +662,7 @@ mod tests {
         })
     }
 
-    fn find_pointer<'a>(frame: &'a RawInput, kind: PointerKind, pos: Pos2) -> &'a PointerInput {
+    fn find_pointer<'a>(frame: &'a RawInput, kind: PointerKind, pos: Pos2) -> &'a PointerSnapshot {
         frame
             .pointers
             .iter()

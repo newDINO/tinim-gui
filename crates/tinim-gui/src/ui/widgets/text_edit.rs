@@ -939,7 +939,7 @@ mod tests {
     fn press() -> RawInput {
         RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(1.0, 1.0))
+                crate::PointerSnapshot::mouse(pos2(1.0, 1.0))
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -972,7 +972,7 @@ mod tests {
         let mut text = String::new();
         let mut state = TextEditState::new();
         let hover = RawInput {
-            pointers: vec![crate::PointerInput::mouse(pos2(1.0, 1.0))],
+            pointers: vec![crate::PointerSnapshot::mouse(pos2(1.0, 1.0))],
             ..Default::default()
         };
 
@@ -1214,7 +1214,7 @@ mod tests {
 
         let outside = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(500.0, 500.0))
+                crate::PointerSnapshot::mouse(pos2(500.0, 500.0))
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -1237,7 +1237,7 @@ mod tests {
         // Padding is (8, 4) by default and Ahem advances one em per glyph (14 points).
         let input = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(8.0 + 30.0, 10.0))
+                crate::PointerSnapshot::mouse(pos2(8.0 + 30.0, 10.0))
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -1806,7 +1806,7 @@ mod tests {
         // second line, whose top is 4 + 14, is inside the third glyph.
         let input = RawInput {
             pointers: vec![
-                crate::PointerInput::mouse(pos2(8.0 + 30.0, 4.0 + 14.0 + 7.0))
+                crate::PointerSnapshot::mouse(pos2(8.0 + 30.0, 4.0 + 14.0 + 7.0))
                     .with_down(true)
                     .with_pressed(true),
             ],
@@ -2030,7 +2030,7 @@ mod tests {
 
         run_multiline(&mut context, &mut text, &mut state, size, press());
         let wheel = RawInput {
-            pointers: vec![crate::PointerInput::mouse(pos2(10.0, 10.0))],
+            pointers: vec![crate::PointerSnapshot::mouse(pos2(10.0, 10.0))],
             scroll: vec2(0.0, -28.0),
             ..Default::default()
         };

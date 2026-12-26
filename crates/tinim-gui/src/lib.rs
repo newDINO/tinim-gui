@@ -41,7 +41,7 @@ pub use tinim_text;
 pub use context::{Context, FullOutput};
 pub use cursor::CursorIcon;
 pub use input::{
-    ImeInput, Key, KeyEvent, KeyState, Modifiers, PointerId, PointerInput, PointerKind, RawInput,
+    ImeInput, Key, KeyEvent, KeyState, Modifiers, PointerId, PointerSnapshot, PointerKind, RawInput,
 };
 pub use platform::{ImeOutput, PlatformOutput};
 pub use style::{
